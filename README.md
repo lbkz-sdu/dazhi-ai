@@ -24,3 +24,19 @@
 3. 登录后新建 Codex 对话，输入「小吱」即可调用插件。
 
 已下载 ZIP 的用户可查看 [ZIP 安装说明](INSTALL.md)。如果 Codex CLI 尚未安装，可参考 [Codex CLI 官方指南](https://developers.openai.com/codex/cli)。
+
+## CLI 可调用命令
+
+小吱 AI CLI v0.1.19 的 `schema` 列出以下 34 个命令。
+
+| 类别 | 命令 |
+| --- | --- |
+| 登录 | `login` |
+| 项目 | `project list`、`project create`、`project edit` |
+| 分集 | `episode list` |
+| 剧本与提示词 | `script skills`、`script upload-prompt`、`script bind-prompts`、`script prompt-settings`、`script create`、`script preview`、`script asset-prompts`、`script storyboard-prompts` |
+| 剧本资产 | `script asset-list`、`script asset-review-list`、`script confirm-assets`、`script edit-asset`、`script delete-asset` |
+| 资产查询 | `asset draft-list`、`asset appearance-list` |
+| 图片 | `image generate`、`image generate-asset`、`image upscale`、`image status` |
+| 视频 | `video shot-assets`、`video generate`、`video erase-subtitles`、`video enhance`、`video status` |
+| 模型与积分 | `model list`、`model images`、`model videos`、`model pricing`、`credits project` |
