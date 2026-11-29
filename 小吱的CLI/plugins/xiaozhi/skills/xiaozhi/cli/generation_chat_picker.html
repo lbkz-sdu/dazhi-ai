@@ -1,0 +1,95 @@
+<style>
+__ACTION_CSS__
+#__PICKER_ID__ { container-type: inline-size; }
+#__PICKER_ID__ .generation-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 8px; }
+#__PICKER_ID__ .generation-fields > div { min-width: 0; }
+#__PICKER_ID__ input[hidden] { display: none; }
+@container (max-width: 500px) {
+  #__PICKER_ID__ .generation-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #__PICKER_ID__ .model-field { grid-column: 1 / -1; }
+}
+</style>
+<section id="__PICKER_ID__" aria-labelledby="__PICKER_ID__-title">
+  <h3 id="__PICKER_ID__-title"><span data-heading></span> · <span data-target></span></h3>
+  <div class="generation-fields">
+    <div class="model-field">
+      <label class="form-label">模型<select class="form-select" name="model" required></select></label>
+    </div>
+    <div>
+      <label class="form-label">分辨率<select class="form-select" name="size" required></select></label>
+      <input class="form-control" name="customSize" aria-label="模型支持的分辨率" maxlength="64" placeholder="输入分辨率" hidden>
+    </div>
+    <div>
+      <label class="form-label">画面比例<select class="form-select" name="ratio" required></select></label>
+      <input class="form-control" name="customRatio" aria-label="自定义画面比例" maxlength="64" placeholder="例如 21:9" hidden>
+    </div>
+  </div>
+  <div class="xiaozhi-picker-actions"><button class="btn btn-primary" type="button" disabled>确认生成</button></div>
+  <p role="status" aria-live="polite"></p>
+</section>
+<script>
+(() => {
+  const root = document.getElementById('__PICKER_ID__');
+  const config = __CONFIG__;
+  const field = name => root.querySelector('[name="' + name + '"]');
+  const model = field('model'), size = field('size'), ratio = field('ratio');
+  const customSize = field('customSize'), customRatio = field('customRatio');
+  const button = root.querySelector('button'), status = root.querySelector('[role=status]');
+  root.querySelector('[data-heading]').textContent = config.heading;
+  root.querySelector('[data-target]').textContent = config.context;
+  let sent = false;
+  const custom = '__custom__';
+
+  function populate(select, pairs, allowCustom = false) {
+    const placeholder = { model: '选择模型', size: model.value ? '选择分辨率' : '先选择模型', ratio: '选择比例' };
+    select.replaceChildren(new Option(placeholder[select.name], ''));
+    for (const [value, label] of pairs) select.add(new Option(label, value));
+    if (allowCustom) select.add(new Option('自定义…', custom));
+  }
+  function setChoice(select, input, value) {
+    select.value = value || '';
+    if (value && !select.value && Array.from(select.options).some(option => option.value === custom)) {
+      select.value = custom;
+      input.value = value;
+    }
+  }
+  function loadSizes(initial) {
+    const choices = config.sizes[model.value] || [];
+    populate(size, choices.map(value => [value, value]), !!model.value && !choices.length);
+    size.disabled = !model.value;
+    customSize.value = '';
+    setChoice(size, customSize, initial);
+    if (model.value && !choices.length) size.value = custom;
+  }
+  const selected = (select, input) => select.value === custom ? input.value.trim() : select.value;
+  function refresh() {
+    customSize.hidden = size.value !== custom;
+    customRatio.hidden = ratio.value !== custom;
+    button.disabled = sent || !model.value || !selected(size, customSize) || !selected(ratio, customRatio);
+  }
+  populate(model, config.models);
+  populate(ratio, config.ratios.map(value => [value, value]), true);
+  model.value = String(config.defaults.model_id || '');
+  loadSizes(config.defaults.resolution);
+  setChoice(ratio, customRatio, config.defaults.aspect_ratio);
+  model.addEventListener('change', () => { loadSizes(''); refresh(); });
+  root.addEventListener('input', refresh);
+  root.addEventListener('change', refresh);
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    const selection = '确认生成（' + root.id + '，' + config.target + '）：模型 #' + model.value
+      + '，分辨率 ' + selected(size, customSize) + '，画面比例 ' + selected(ratio, customRatio);
+    sent = true;
+    refresh();
+    try {
+      await window.openai.sendFollowUpMessage({ prompt: selection, title: '将生成参数发给 Codex' });
+      status.textContent = '请在对话中查看确认消息。';
+    } catch {
+      sent = false;
+      status.textContent = '请复制并回复：' + selection;
+      refresh();
+    }
+  });
+  refresh();
+})();
+</script>

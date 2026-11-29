@@ -1,0 +1,10 @@
+{
+  "name": "lbkz",
+  "interface": {"displayName": "小吱 AI"},
+  "plugins": [{
+    "name": "xiaozhi",
+    "source": {"source": "local", "path": "./plugins/xiaozhi"},
+    "policy": {"installation": "AVAILABLE"},
+    "category": "Creativity"
+  }]
+}

@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生成设置 · 小吱工作室</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101014;color:#f4f1f4;font:15px/1.55 system-ui,sans-serif;padding:18px}main{width:min(100%,620px);background:#202024;border:1px solid #403c43;border-radius:16px;overflow:hidden}header,footer{display:flex;align-items:center;justify-content:space-between;padding:20px 26px;background:#19191c;gap:12px}header{border-bottom:1px solid #38353c}header span{color:#d9a3c8;font-size:13px}h1{margin:0;font-size:22px}section{padding:20px 26px}p{margin:0}#target{white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:auto;padding:12px 16px;border-left:3px solid #de4797;background:#28252a}label{display:block;margin-top:18px;color:#d9d5dc;font-size:14px}select,input{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #504953;background:#19191c;color:#fff;border-radius:7px;font:inherit}select:focus,input:focus,button:focus-visible{outline:2px solid #ef66b7;outline-offset:2px}.row{display:grid;grid-template-columns:1fr 1fr;gap:18px}button{font:inherit;cursor:pointer;padding:8px 18px;border-radius:7px;border:1px solid #514954;background:#302d32;color:white}button[type=submit]{background:linear-gradient(110deg,#e64a9d,#64cade);color:#17141a;border:0;font-weight:650}button:disabled{opacity:.45;cursor:default}footer{justify-content:flex-end}#msg{color:#ddaacf;font-size:14px}#msg:not(:empty){margin-top:12px}[hidden]{display:none!important}@media(max-width:450px){.row{grid-template-columns:1fr;gap:0}section,header,footer{padding:16px}}
+</style>
+<main><header><h1 id="title">生成设置</h1><span id="project"></span></header>
+<form id="form"><section><p id="target"></p>
+<label>模型<select id="model" required><option value="">请选择模型</option></select></label>
+<div class="row"><label>分辨率<select id="size" required disabled></select><input id="customSize" aria-label="自定义分辨率" maxlength="64" placeholder="填写模型支持的分辨率" hidden></label>
+<label>画面比例<select id="ratio" required><option value="">请选择比例</option><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option><option value="custom">自定义…</option></select><input id="customRatio" aria-label="自定义比例" maxlength="64" placeholder="例如 21:9" hidden></label></div>
+<p role="status" id="msg"></p></section>
+<footer><button id="cancel" type="button">取消</button><button id="submit" type="submit" disabled>确认生成</button></footer></form></main>
+<script>
+const el=id=>document.getElementById(id);
+const model=el('model'), size=el('size'), ratio=el('ratio'), submit=el('submit'), msg=el('msg');
+let config,revision=0,busy=false,done=false;
+async function api(route,options){const r=await fetch(route,options);const data=await r.json();if(!r.ok)throw Error(data.message||'页面请求失败');return data}
+function custom(select,input){input.hidden=select.value!=='custom';input.required=!input.hidden}
+function value(select,input){return select.value==='custom'?input.value.trim():select.value}
+function refresh(){custom(size,el('customSize'));custom(ratio,el('customRatio'));submit.disabled=done||busy||!model.value||!value(size,el('customSize'))||!value(ratio,el('customRatio'))}
+async function loadSizes(initial=''){
+  const current=++revision;busy=true;size.disabled=true;size.replaceChildren(new Option('请选择分辨率',''));el('customSize').value='';msg.textContent=model.value?'正在读取模型规格…':'';refresh();
+  if(!model.value)return;
+  try{const data=await api('sizes/'+model.value);if(current!==revision)return;
+    for(const v of data.sizes)size.add(new Option(v,v));size.add(new Option('自定义…','custom'));
+    if(initial&&!data.sizes.includes(initial)){size.value='custom';el('customSize').value=initial}
+    else if(initial)size.value=initial;else if(!data.sizes.length)size.value='custom';
+    msg.textContent=data.sizes.length?'':'此模型未返回分辨率选项，请填写模型支持的规格。';busy=false;size.disabled=false;
+  }catch(e){if(current===revision)msg.textContent=e.message+'，请重新选择模型或刷新。'}
+  refresh();
+}
+async function init(){config=await api('config');el('title').textContent=config.kind===1?'生成图片':'生成视频';el('project').textContent='项目 #'+config.project;el('target').textContent=config.target;
+  for(const [id,name] of Object.entries(config.models))model.add(new Option(name+' · #'+id,id));
+  const d=config.defaults;if(d.aspect_ratio){ratio.value=d.aspect_ratio;if(!ratio.value){ratio.value='custom';el('customRatio').value=d.aspect_ratio}}
+  if(d.model_id)model.value=String(d.model_id);if(model.value)await loadSizes(d.resolution);refresh()}
+model.onchange=()=>loadSizes();el('form').oninput=refresh;
+async function finish(cancel){if(done)return;done=true;refresh();el('cancel').disabled=true;
+  try{await api(cancel?'cancel':'confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel?{}:{model_id:Number(model.value),resolution:value(size,el('customSize')),aspect_ratio:value(ratio,el('customRatio'))})});
+    el('form').hidden=true;el('title').textContent=cancel?'已取消生成':'已确认，请在 CLI 查看提交结果';
+  }catch(e){msg.textContent='连接已中断，请查看终端结果。'}}
+el('form').onsubmit=e=>{e.preventDefault();if(!submit.disabled)finish(false)};el('cancel').onclick=()=>finish(true);init().catch(e=>msg.textContent=e.message);
+</script></html>

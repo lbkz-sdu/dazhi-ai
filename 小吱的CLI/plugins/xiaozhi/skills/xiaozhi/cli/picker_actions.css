@@ -1,0 +1,16 @@
+.xiaozhi-picker-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.xiaozhi-picker-actions > .btn.btn-primary {
+  color: #fff;
+  background: #262626;
+  border-color: transparent;
+}
+.xiaozhi-picker-actions > .btn.btn-primary:not(:disabled):hover {
+  background: #404040;
+}
+.xiaozhi-picker-actions > .btn.btn-primary:disabled {
+  background: #a9a9a9;
+  opacity: 1;
+}

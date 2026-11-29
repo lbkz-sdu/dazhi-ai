@@ -1,0 +1,11 @@
+{
+  "name": "xiaozhi",
+  "version": "0.1.19",
+  "description": "使用小吱账号设计短剧分镜，选择模型并生成图片或视频。",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "小吱 AI",
+    "shortDescription": "短剧分镜、项目资产和图像视频生成",
+    "category": "Creativity"
+  }
+}

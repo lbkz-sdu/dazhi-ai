@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+"""Command-line client for the dedicated lbkz-ai Agent API."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import getpass
+import hashlib
+import json
+import os
+import re
+import secrets
+import stat
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+
+COMMANDS = Path(__file__).resolve().parents[1] / "cli" / "commands.json"
+
+
+class CliError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise CliError(400, message)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def reject_non_json(value):
+    raise ValueError("Unsupported JSON constant: " + value)
+
+
+def read_json(value):
+    if value == "@-":
+        value = sys.stdin.read()
+    elif value.startswith("@"):
+        value = Path(value[1:]).read_text(encoding="utf-8")
+    return json.loads(value, parse_constant=reject_non_json)
+
+
+def parse(commands):
+    parser = Parser(description=__doc__)
+    groups = parser.add_subparsers(dest="group", required=True)
+    schema = groups.add_parser("schema", help="Describe supported commands as JSON")
+    schema.add_argument("command", nargs="*", help="Optional command, for example video generate")
+    login = groups.add_parser("login", help=commands["login"]["summary"])
+    login.add_argument("--username")
+    login.add_argument("--password-stdin", action="store_true", help="Read one password line from stdin")
+    subparsers = {}
+    for name, spec in commands.items():
+        if name == "login":
+            continue
+        group, action = name.split()
+        if group not in subparsers:
+            subparsers[group] = groups.add_parser(group).add_subparsers(dest="action", required=True)
+        command = subparsers[group].add_parser(action, help=spec["summary"], description=spec["summary"])
+        command.add_argument("--input", metavar="@FILE", help="JSON object from @file, @- (stdin), or inline JSON")
+        if spec.get("file_field"):
+            command.add_argument("--file", required=True, type=Path, help="本地样本提示词 ZIP 文件")
+        if name == "script confirm-assets":
+            review = command.add_mutually_exclusive_group()
+            review.add_argument("--chat-picker", type=Path, metavar="DIR", help="生成对话内完整资产清单")
+            review.add_argument("--confirm-review", metavar="REVIEW_ID", help="用户核对三类资产后提交该清单")
+        if name == "script asset-review-list":
+            command.add_argument("--chat-picker", type=Path, metavar="DIR", help="在指定目录生成只读资产列表")
+        if name == "video shot-assets":
+            command.add_argument("--chat-picker", type=Path, metavar="DIR", help="生成分镜参考图清单")
+        if name == "video generate":
+            command.add_argument("--shot-review", help="使用清单中该镜头的已核对参考图片")
+        if name in ("script preview", "script create"):
+            command.add_argument("--chat-picker", type=Path, metavar="DIR", help="拆解就绪后返回对话内的资产确认表")
+        if name == "script create":
+            command.add_argument("--text-file", type=Path, help="Read the full UTF-8 episode script as base_text")
+        if spec.get("confirmation_fields"):
+            controls = command.add_mutually_exclusive_group()
+            controls.add_argument("--window", action="store_true", help="在本机浏览器独立选择并确认")
+            controls.add_argument("--chat-picker", type=Path, metavar="DIR", help="在指定目录生成 Codex 对话内的下拉选择器")
+            controls.add_argument("--preview", action="store_true", help="仅输出 JSON 参数预览")
+            controls.add_argument("--confirm", action="store_true",
+                                 help="仅在用户明确确认本次模型、分辨率和比例后直接提交生成任务")
+        required = set(spec.get("required", []))
+        for field, rule in spec["args"].items():
+            option = "--" + field.replace("_", "-")
+            help_text = rule + (" (required, can also be set in --input)" if field in required else "")
+            if rule in {"asset_refs", "image_list", "match"}:
+                command.add_argument(option, dest=field, type=read_json, help=help_text)
+            elif rule in {"string", "target", "url", "asset_value", "staff_ids_csv"}:
+                command.add_argument(option, dest=field, help=help_text)
+            else:
+                command.add_argument(option, dest=field, type=int, help=help_text)
+    return parser.parse_args()
+
+
+DEFAULT_BASE_URL = "https://ai-api.haokanju.cn"
+
+
+def base_url(value):
+    if not value:
+        raise CliError(400, "Set LBKZ_AI_BASE_URL before logging in")
+    try:
+        base = urllib.parse.urlsplit(value)
+        host = base.hostname
+        port = base.port
+    except ValueError:
+        raise CliError(400, "Invalid LBKZ_AI_BASE_URL")
+    if not host or base.username is not None or base.query or base.fragment:
+        raise CliError(400, "Invalid LBKZ_AI_BASE_URL")
+    loopback = host in {"localhost", "127.0.0.1", "::1"}
+    if base.scheme != "https" and not (base.scheme == "http" and loopback):
+        raise CliError(400, "LBKZ_AI_BASE_URL requires HTTPS except for loopback")
+    return base.geturl().rstrip("/")
+
+
+def session_path():
+    override = os.environ.get("LBKZ_AI_SESSION_FILE")
+    return Path(override).expanduser() if override else Path.home() / ".config" / "lbkz-ai" / "production" / "session.json"
+
+
+def read_session():
+    try:
+        fd = os.open(session_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, encoding="utf-8") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
+                raise CliError(401, "The session file must be private. Run lbkz-ai login to replace it.")
+            session = json.load(handle)
+    except (OSError, ValueError):
+        raise CliError(401, "No readable login session. Run lbkz-ai login.")
+    if (not isinstance(session, dict) or not isinstance(session.get("base_url"), str)
+            or not isinstance(session.get("open_token"), str) or not re.fullmatch(r"[A-F0-9]{32}", session["open_token"])
+            or not isinstance(session.get("login_token"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", session["login_token"])):
+        raise CliError(401, "Invalid login session. Run lbkz-ai login.")
+    session["base_url"] = base_url(session["base_url"])
+    selected = os.environ.get("LBKZ_AI_BASE_URL", "").strip()
+    if selected and base_url(selected) != session["base_url"]:
+        raise CliError(401, "The saved session belongs to another API URL. Run lbkz-ai login.")
+    return session
+
+
+def save_session(session):
+    path = session_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(session, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def prompt(value, label, option):
+    if value is not None:
+        return value.strip()
+    if not sys.stdin.isatty():
+        raise CliError(400, "Provide " + option + " for non-interactive login")
+    print(label + ": ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
+
+
+def login(args, spec):
+    base = base_url(os.environ.get("LBKZ_AI_BASE_URL", "").strip() or DEFAULT_BASE_URL)
+    username = prompt(args.username, "Account", "--username")
+    if args.password_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    elif sys.stdin.isatty():
+        password = getpass.getpass("Password: ", stream=sys.stderr)
+    else:
+        raise CliError(400, "Use --password-stdin for non-interactive login")
+    if not username or not password:
+        raise CliError(400, "Account and password are required")
+
+    nonce = secrets.token_urlsafe(32)
+    result = request(spec, {
+        "login_name": username,
+        "pwd": hashlib.md5(password.encode("utf-8"), usedforsecurity=False).hexdigest(),
+        "login_token": nonce,
+    }, base)
+    if not 200 <= result["code"] < 300:
+        return {"code": result["code"], "message": result.get("message", "Login failed"), "data": None}
+    data = result.get("data")
+    token = data.get("open_token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not re.fullmatch(r"[A-F0-9]{32}", token):
+        raise CliError(502, "Login response did not contain a valid session")
+    try:
+        save_session({"base_url": base, "open_token": token, "login_token": nonce})
+    except OSError:
+        raise CliError(500, "Login succeeded but the session could not be saved")
+    return {"code": 200, "message": "ok", "data": {"logged_in": True}}
+
+
+def zip_form(params, path):
+    filename = path.name
+    if path.suffix.lower() != ".zip" or not filename.isascii() or not filename.isprintable():
+        raise CliError(400, "请选择文件名为 ASCII 字符的 ZIP 文件")
+    limit = 20 * 1024 * 1024
+    try:
+        with path.open("rb") as source:
+            content = source.read(limit + 1)
+    except OSError:
+        raise CliError(400, "无法读取本地 ZIP 文件")
+    if not 0 < len(content) <= limit:
+        raise CliError(400, "ZIP 文件为空或超过 20 MiB")
+    boundary = secrets.token_hex(24)
+    parts = []
+    for name, value in params.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    escaped = filename.replace('\\', '\\\\').replace('"', '\\"')
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{escaped}"\r\n'
+                 'Content-Type: application/zip\r\n\r\n'.encode())
+    parts.extend([content, f"\r\n--{boundary}--\r\n".encode()])
+    return b"".join(parts), "multipart/form-data; boundary=" + boundary
+
+
+def request(spec, params, base, session=None, upload=None):
+    headers = {"Accept": "application/json"}
+    if session is not None:
+        headers["Authorization"] = "Bearer " + session["open_token"]
+        headers["x-login-token"] = session["login_token"]
+    url = base + "/cli/v1" + spec["path"]
+    body = None
+    if spec["method"] == "GET":
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+    elif upload is not None:
+        body, headers["Content-Type"] = zip_form(params, upload)
+    else:
+        body = json.dumps(params, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=headers, method=spec["method"])
+
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        response = opener.open(req, timeout=30)
+    except urllib.error.HTTPError as error:
+        response = error
+    except (OSError, ValueError):
+        raise CliError(503, "Could not complete the request to the CLI API")
+    with response:
+        status = response.getcode()
+        try:
+            result = json.load(response, parse_constant=reject_non_json)
+        except (UnicodeError, ValueError):
+            code = status if status >= 400 else 502
+            raise CliError(code, "CLI API did not return JSON")
+        except OSError:
+            raise CliError(503, "Could not read the response from the CLI API")
+    if not isinstance(result, dict) or type(result.get("code")) is not int:
+        raise CliError(502, "Unexpected CLI API response")
+    if not 200 <= status < 300 and 200 <= result["code"] < 300:
+        raise CliError(status if status >= 400 else 502, "CLI API request failed")
+    return result
+
+
+def valid_value(value, rule):
+    if rule == "asset_value":
+        return (type(value) in (str, int, bool)
+                or (type(value) is float and float("-inf") < value < float("inf"))
+                or (isinstance(value, list) and all(isinstance(item, str) for item in value)))
+    if rule == "string":
+        return isinstance(value, str) and bool(value.strip())
+    if rule == "target":
+        return value in ("face", "appearance")
+    if rule == "url":
+        if not isinstance(value, str) or any(char.isspace() for char in value):
+            return False
+        try:
+            uri = urllib.parse.urlsplit(value)
+            return uri.scheme in ("http", "https") and bool(uri.hostname)
+        except ValueError:
+            return False
+    if rule == "asset_refs":
+        fields = {
+            "library_type": "library_type",
+            "asset_id": "positive",
+            "media_id": "positive",
+            "ai_media_second_type": "string",
+        }
+        return isinstance(value, list) and 1 <= len(value) <= 30 and all(
+            isinstance(item, dict)
+            and {"library_type", "asset_id"} <= set(item) <= fields.keys()
+            and all(valid_value(field_value, fields[key]) for key, field_value in item.items())
+            for item in value
+        )
+    if rule == "image_list":
+        return isinstance(value, list) and all(
+            isinstance(image, dict) and set(image) == {"ImageUrl"} and valid_value(image["ImageUrl"], "url")
+            for image in value
+        )
+    if rule == "match":
+        return (
+            isinstance(value, dict) and len(value) == 1
+            and set(value) <= {"variant_id", "outfit_number", "label"}
+            and all(type(item) in (str, int) and str(item).strip() for item in value.values())
+        )
+    if rule == "staff_ids_csv":
+        return isinstance(value, str) and re.fullmatch(r"[1-9][0-9]*(?:,[1-9][0-9]*)*", value) is not None
+    if rule in ("duration", "quota") and type(value) is int and value == -1:
+        return True
+    ranges = {
+        "positive": (1, 2147483647),
+        "project_type": (1, 4),
+        "skill_type": (1, 2),
+        "gen_mode": (1, 2),
+        "quota": (1, 2147483647),
+        "duration": (1, 2147483647),
+        "page_size": (1, 100),
+        "boolean": (0, 1),
+        "library_type": (1, 3),
+        "model_type": (0, 7),
+    }
+    lower, upper = ranges[rule]
+    return type(value) is int and lower <= value <= upper
+
+
+def cli_commands():
+    """Extend the HTTP schema with local CLI controls; e.g. lbkz-ai model images."""
+    commands = json.loads(COMMANDS.read_text(encoding="utf-8"))
+    commands["script asset-review-list"] = {
+        "summary": "只读查询当前批次完整的自动化资产拆解确认列表；默认 JSON，--chat-picker DIR 输出对话表格",
+        "method": "GET", "auth": "project", "required": ["project_id"],
+        "args": {"project_id": "positive", "ai_auto_batch_key": "string"},
+        "sources": ["script preview", "script asset-list"],
+    }
+    commands["script confirm-assets"]["summary"] += "; preview all drafts, --chat-picker DIR or --confirm-review REVIEW_ID"
+    commands["video shot-assets"]["summary"] += "; --chat-picker DIR renders per-shot images"
+    commands["video generate"]["summary"] += "; for existing shots use --shot-review from the reference list"
+    skills = commands["script skills"]
+    for action, label, skill_type in [
+        ("asset-prompts", "拆资产格式-样本提示词", 2),
+        ("storyboard-prompts", "拆分镜格式-样本提示词", 1),
+    ]:
+        commands["script " + action] = {
+            **skills, "summary": "查询" + label,
+            "required": [k for k in skills["required"] if k != "type"],
+            "args": {k: v for k, v in skills["args"].items() if k != "type"},
+            "fixed_params": {"type": skill_type},
+        }
+    for action, model_type in [("images", 1), ("videos", 2)]:
+        listing = commands["model list"]
+        commands["model " + action] = {
+            **listing, "summary": "List all active " + action[:-1] + " models unless pagination is specified",
+            "args": {k: v for k, v in listing["args"].items() if k != "model_type"},
+            "fixed_params": {"model_type": model_type},
+        }
+    for name in ("image generate", "image generate-asset", "video generate"):
+        commands[name]["confirmation_fields"] = ["model_id", "resolution", "aspect_ratio"]
+        commands[name]["summary"] += "; --chat-picker DIR for inline dropdowns; --window for browser, --confirm to submit"
+    return commands
+
+
+def all_models(commands, session, kind):
+    """Collect every page for a typed model list, including an empty catalog."""
+    result = []
+    page = 1
+    while True:
+        listing = request(commands["model list"], {"model_type": kind, "page": page, "page_size": 100},
+                          session["base_url"], session)
+        if listing["code"] != 200:
+            raise CliError(listing["code"], listing["message"])
+        rows = listing["data"]
+        result.extend(rows)
+        total = listing.get("total")
+        last_page = len(rows) < 100 if total is None else len(result) >= total
+        if not rows or last_page:
+            return {**listing, "data": result, "total": len(result)}
+        page += 1
+
+
+def generation_models(commands, session, kind):
+    """A generation picker requires at least one active model."""
+    result = all_models(commands, session, kind)["data"]
+    if not result:
+        raise CliError(404, "当前没有已启用的此类模型")
+    return result
+
+
+def generation_mode(kind, params):
+    """Map a generation request to its pricing mode."""
+    if kind == 2:
+        if params.get("last_image_url"):
+            return "first_last_frame"
+        if params.get("image_url"):
+            return "image_to_video"
+        if params.get("image_infos") or params.get("asset_refs"):
+            return "reference_to_video"
+        return "text_to_video"
+    return "pic_to_pic" if params.get("image_infos") or params.get("target") == "appearance" else "text_to_pic"
+
+
+def model_resolutions(commands, session, kind, model_id, mode=None):
+    """Read configured sizes; for images, prefer matching rules over other image modes."""
+    resolutions = []
+    matching = []
+    page = 1
+    while True:
+        pricing = request(commands["model pricing"], {"model_id": model_id, "page_size": 100, "page": page},
+                          session["base_url"], session)
+        if pricing["code"] != 200:
+            raise CliError(pricing["code"], pricing["message"])
+        if str(pricing["data"]["model"].get("model_type")) != str(kind):
+            raise CliError(400, "请选择匹配当前生成类型的模型")
+        rules = pricing["data"]["rules"]
+        for row in rules:
+            size = str(row.get("resolution") or "").strip()
+            if size:
+                resolutions.append(size)
+                if mode is None or row.get("sup_type_info") in (None, "", mode):
+                    matching.append(size)
+        if not rules or page * 100 >= pricing.get("total", len(rules)):
+            choices = matching or (resolutions if kind == 1 else [])
+            return list(dict.fromkeys(choices))
+        page += 1
+
+
+def confirmed_video_batch(commands, project_id, session):
+    reply = request(commands["script preview"], {"project_id": project_id}, session["base_url"], session)
+    if reply["code"] != 200:
+        raise CliError(reply["code"], reply.get("message", "资产确认状态查询失败"))
+    data = reply.get("data")
+    if not isinstance(data, dict) or data.get("project_id") != project_id or not data.get("ai_auto_batch_key"):
+        raise CliError(409, "未找到当前项目的可确认资产批次，请先构建剧本并确认资产")
+    if data.get("stats") not in (3, 4) and (data.get("stats"), data.get("auto_stats")) != (2, 5):
+        raise CliError(409, "当前剧本资产尚未确认，请先查看资产预览并确认资产，再生成视频")
+    return data["ai_auto_batch_key"]
+
+
+def generation_settings(commands, spec, params, kind, chat_dir=None):
+    """Return the non-interactive preview requested by --preview."""
+    data = {"status": "needs_confirmation", "submitted": False, "parameters": params,
+            "missing": [key for key in spec["confirmation_fields"] if key not in params],
+            "question": "请确认模型、分辨率和画面比例。",
+            }
+    questions = []
+    choose_model = chat_dir is not None or "model_id" not in params
+    choose_size = chat_dir is not None or "resolution" not in params
+    session = read_session() if choose_model or choose_size else None
+    if choose_model:
+        models = generation_models(commands, session, kind)
+        data["image_models" if kind == 1 else "video_models"] = models
+        data["model_total"] = len(models)
+        labels = ["{} · #{}".format(" ".join(str(row[k]) for k in ("model_name", "model_version")
+                                              if row.get(k)), row["id"]) for row in models]
+        questions.append({"title": "选择图片模型" if kind == 1 else "选择视频模型", "options": labels})
+        model_ids = [int(row["id"]) for row in models]
+    else:
+        model_ids = [params["model_id"]]
+    if choose_size:
+        mode = generation_mode(kind, params)
+
+        def load(mid):
+            return model_resolutions(commands, session, kind, mid, mode)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            by_model = dict(zip(model_ids, pool.map(load, model_ids)))
+        data["resolutions_by_model"] = by_model
+        sizes = list(dict.fromkeys(v for group in by_model.values() for v in group))
+        data["pricing_resolutions"] = sizes
+        question = {"title": "选择分辨率（按所选模型的配置）"}
+        if sizes:
+            question["options"] = sizes
+        else:
+            question["title"] = "请输入所选模型支持的分辨率"
+        questions.append(question)
+    if chat_dir is not None or "aspect_ratio" not in params:
+        data["aspect_ratio_examples"] = ["16:9", "9:16", "1:1", "4:3", "3:4"]
+        questions.append({"title": "选择画面比例（可填写其他支持的比例）", "options": data["aspect_ratio_examples"]})
+    data["questions"] = questions or [{"title": "按当前参数生成？", "options": ["确认生成", "取消"]}]
+    if chat_dir is not None:
+        sys.path.insert(0, str(COMMANDS.parent))
+        from generation_picker import write_chat_picker
+        return write_chat_picker(chat_dir, data, kind)
+    data["agent_instruction"] = (
+        "当前对话支持 visualize 时，使用原命令加 --chat-picker DIR 生成选择器，"
+        "DIR 为当前对话可展示的可写目录。在回复中嵌入返回的 HTML，模型列表收在下拉框内。"
+        "若无法内嵌，提示用户可选 --window 下拉页或在对话中按 ID 选择。"
+        "等待用户实际确认后以原目标及所选三项加 --confirm 提交一次。"
+    )
+    return {"code": 200, "message": "等待用户确认生成参数", "data": data}
+
+
+def run():
+    commands = cli_commands()
+    args = parse(commands)
+    if args.group == "schema":
+        name = " ".join(args.command)
+        if name and name not in commands:
+            raise CliError(400, "Unknown command")
+        selected = {name: commands[name]} if name else commands
+        return {"code": 200, "message": "ok", "data": selected}
+    if args.group == "login":
+        return login(args, commands["login"])
+
+    spec = commands[args.group + " " + args.action]
+    params = read_json(args.input) if args.input is not None else {}
+    if not isinstance(params, dict):
+        raise CliError(400, "--input must be a JSON object")
+    unknown = set(params) - set(spec["args"])
+    if unknown:
+        raise CliError(400, "Unsupported parameter(s): " + ", ".join(sorted(unknown)))
+    params.update({name: getattr(args, name) for name in spec["args"] if getattr(args, name) is not None})
+    if args.group == "script" and args.action == "create":
+        if args.text_file is not None:
+            if "base_text" in params:
+                raise CliError(400, "Provide --text-file or base_text, not both")
+            try:
+                params["base_text"] = args.text_file.read_bytes().decode("utf-8-sig")
+            except (OSError, UnicodeError):
+                raise CliError(400, "Could not read UTF-8 script file")
+        if "gen_mode" in params and ((params["gen_mode"] == 2) != ("skill_id" in params)):
+            raise CliError(400, "Provide skill_id only and always for advanced mode (gen_mode=2)")
+    missing = set(spec.get("required", [])) - set(params)
+    preview = bool(spec.get("confirmation_fields")) and not args.confirm
+    if preview:
+        missing -= set(spec["confirmation_fields"])
+    if missing:
+        raise CliError(400, "Missing parameter(s): " + ", ".join(sorted(missing)))
+    for name, value in params.items():
+        if not valid_value(value, spec["args"][name]):
+            raise CliError(400, "Invalid parameter: " + name)
+    if args.group == "script" and args.action == "bind-prompts" and not {"asset_skill_id", "skill_id"}.intersection(params):
+        raise CliError(400, "Provide --asset-skill-id or --skill-id to bind")
+    if args.group == "project" and args.action in ("create", "edit"):
+        if ("resolution" in params) != ("radio" in params):
+            raise CliError(400, "Provide resolution and radio together")
+        if args.action == "edit" and len(params) == 1:
+            raise CliError(400, "Provide at least one project field to edit")
+    if "editable_fields" in spec:
+        scope = "outfit" if "outfit_id" in params else str(params["library_type"])
+        params["field"] = params["field"].strip()
+        if params["field"] not in spec["editable_fields"][scope]:
+            raise CliError(400, "仅允许编辑草稿内容字段，禁止修改流程或资产状态")
+    if args.group == "script" and (args.action in ("confirm-assets", "asset-review-list") or
+                                   (args.action in ("create", "preview") and args.chat_picker)):
+        sys.path.insert(0, str(COMMANDS.parent))
+        from asset_review import CatalogUnavailable, review_assets
+        session = read_session()
+
+        def fetch(name, query):
+            try:
+                reply = request(commands[name], query, session["base_url"], session)
+            except CliError as error:
+                if name == "script asset-list" and error.code == 404 and str(error) == "CLI API did not return JSON":
+                    raise CatalogUnavailable() from error
+                raise
+            if reply["code"] != 200:
+                raise CliError(reply["code"], reply.get("message") or "读取资产清单失败")
+            if not isinstance(reply.get("data"), dict):
+                raise CliError(409, "未找到完整资产清单")
+            return reply["data"]
+
+        project = params["project_id"]
+        batch = params.get("ai_auto_batch_key")
+        current = None
+        confirmed = getattr(args, "confirm_review", None)
+        try:
+            if args.action == "create":
+                creation = request(spec, params, session["base_url"], session)
+                if creation["code"] != 200:
+                    return creation
+                batch = (creation.get("data") or {}).get("ai_auto_batch_key")
+                if not batch:
+                    raise CliError(502, "创建响应缺少批次号，请先查询项目状态")
+                params = {"project_id": project, "ai_auto_batch_key": batch, "episode_number": 1}
+            if args.action in ("create", "preview"):
+                deadline = time.monotonic() + 45
+                while True:
+                    current = fetch("script preview", params)
+                    if (current.get("project_id") != project or
+                            (batch and current.get("ai_auto_batch_key") != batch)):
+                        raise CliError(409, "返回的项目或批次与本次剧本不符")
+                    if (current.get("stats"), current.get("auto_stats")) == (2, 4):
+                        break
+                    if (args.action == "preview" or time.monotonic() >= deadline or
+                            current.get("stats") in (-1, 3, 4) or current.get("auto_stats") in (-1, 5)):
+                        return {"code": 200, "message": "请按当前批次的剧本进度继续", "data": current}
+                    time.sleep(3)
+                if "version_id" in params:
+                    raise CliError(400, "历史版本仅支持普通预览")
+            review = review_assets(fetch, project, batch, session, args.chat_picker, confirmed, current,
+                                   read_only=args.action == "asset-review-list")
+        except (ValueError, KeyError, TypeError, AttributeError, CliError) as error:
+            if args.action == "create" and batch:
+                return {"code": getattr(error, "code", 409), "message": "剧本已提交，请按批次续查：" + str(error),
+                        "data": {"project_id": project, "ai_auto_batch_key": batch}}
+            action = "资产清单查询失败" if args.action == "asset-review-list" else "资产确认已停止"
+            raise CliError(getattr(error, "code", 409), f"{action}：{error}")
+        if confirmed is None:
+            if current:
+                review.update({k: current[k] for k in ("current_episode", "stats", "auto_stats") if k in current})
+            return {"code": 200, "message": "自动化资产拆解确认", "data": review}
+        return request(spec, dict(params, ai_auto_batch_key=review), session["base_url"], session)
+    video = args.group == "video" and args.action == "generate"
+    if video:
+        video_session = read_session()
+        batch_key = confirmed_video_batch(commands, params["project_id"], video_session)
+    if video or (args.group == "video" and args.action == "shot-assets"):
+        sys.path.insert(0, str(COMMANDS.parent))
+        from shot_review import read_review, selected_refs, write_card
+        session = video_session if video else read_session()
+
+        def fetch_shots(query):
+            reply = request(commands["video shot-assets"], query, session["base_url"], session)
+            if reply["code"] != 200:
+                raise CliError(reply["code"], reply.get("message") or "分镜参考图查询失败")
+            return reply["data"]
+
+        def check_shots():
+            query = {k: params[k] for k in ("project_id", "curtain_id", "episode_number") if k in params}
+            try:
+                review = read_review(fetch_shots, query)
+                if video and review["ai_auto_batch_key"] != batch_key:
+                    raise ValueError("剧本批次发生变化，请重新核对分镜")
+                if not video or (review["shots"] and not args.shot_review):
+                    review.update(status="needs_shot_selection", submitted=False)
+                    if args.chat_picker:
+                        review["path"] = write_card(args.chat_picker, review)
+                    return {"code": 200, "message": "分镜参考图清单", "data": review}
+                if not args.shot_review:
+                    return None  # No storyboard drafts: ordinary single-video workflow.
+                references = selected_refs(review, args.shot_review)
+                if "asset_refs" in params and params["asset_refs"] != references:
+                    raise ValueError("提交的参考图与分镜清单不符")
+                if references:
+                    params["asset_refs"] = references
+            except (KeyError, TypeError, ValueError, AttributeError) as error:
+                raise CliError(409, f"分镜资产核对失败：{error}")
+        shot_reply = check_shots()
+        if shot_reply:
+            return shot_reply
+    if preview:
+        kind = 2 if args.group == "video" else 1
+        if not args.window:
+            return generation_settings(commands, spec, params, kind, args.chat_picker)
+        sys.path.insert(0, str(COMMANDS.parent))
+        from generation_picker import choose_settings
+        session = video_session if video else read_session()
+        models = generation_models(commands, session, kind)
+        mode = generation_mode(kind, params)
+        selected = choose_settings(kind, params, models,
+                                   lambda mid: model_resolutions(commands, session, kind, mid, mode))
+        if selected is None:
+            return {"code": 200, "message": "已取消生成", "data": {"submitted": False}}
+        if video and confirmed_video_batch(commands, params["project_id"], session) != batch_key:
+            raise CliError(409, "剧本批次已变更，请重新核对资产和视频参数")
+        if video:
+            updated = check_shots()
+            if updated:
+                return updated
+        params.update(selected)
+        return request(spec, params, session["base_url"], session)
+    params.update(spec.get("fixed_params", {}))
+    session = video_session if video else read_session()
+    if args.group == "model" and args.action in ("images", "videos", "list"):
+        if args.action != "list" and not {"page", "page_size"}.intersection(params):
+            listing = all_models(commands, session, params["model_type"])
+        else:
+            listing = request(spec, params, session["base_url"], session)
+        if listing["code"] == 200:
+            def with_sizes(row):
+                kind = str(row.get("model_type", params.get("model_type")))
+                if kind not in ("1", "2"):
+                    return row
+                sizes = model_resolutions(commands, session, int(kind), row["id"])
+                return {**row, "resolutions": sizes}
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                listing["data"] = list(pool.map(with_sizes, listing["data"]))
+        return listing
+    if spec.get("file_field"):
+        return request(spec, params, session["base_url"], session, upload=args.file)
+    return request(spec, params, session["base_url"], session)
+
+
+def main():
+    try:
+        result = run()
+    except CliError as error:
+        result = {"code": error.code, "message": str(error), "data": None}
+    except (OSError, ValueError):
+        result = {"code": 400, "message": "Could not read the JSON input or CLI configuration", "data": None}
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False), flush=True)
+    return 0 if 200 <= result["code"] < 300 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

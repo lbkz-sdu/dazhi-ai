@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小吱 AI · 本地插件登录</title>
+<style>
+:root { color-scheme: dark; font: 14px/1.5 Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #f5f3fa; background: #0a0a0d; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 24px 16px; isolation: isolate; }
+.sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ribbon { --colors: linear-gradient(90deg,#fe196f 0%,#ff65d1 13%,#a9aafe 30%,#efbbff 43%,#b55dce 57%,#162064 73%,#160d3a 83%,#ff087d 99%); position: absolute; inset: 50% -5% auto; height: 100px; margin-top: -50px; filter: blur(7px); }
+.ribbon::before { content: ""; position: absolute; inset: 0; background: var(--colors);
+  clip-path: polygon(0 26%,5% 38%,9% 32%,14% 12%,18% 42%,22% 64%,26% 58%,31% 48%,37% 63%,42% 59%,49% 25%,54% 9%,59% 21%,65% 56%,70% 65%,76% 42%,81% 55%,87% 57%,91% 29%,95% 14%,100% 32%,100% 56%,95% 34%,91% 50%,87% 80%,81% 76%,76% 58%,70% 86%,65% 75%,59% 44%,54% 32%,49% 50%,42% 86%,37% 89%,31% 72%,26% 87%,22% 91%,18% 68%,14% 44%,9% 61%,5% 63%,0 51%); }
+.halo { transform: scaleY(3.8); filter: blur(20px); opacity: .85; }
+.bloom { transform: scaleY(1.75); filter: blur(12px); }
+main { width: min(448px, 100%); padding: 29px 32px 20px; border: 1px solid #39353e; border-radius: 24px; background: linear-gradient(150deg,rgba(25,24,28,.97),rgba(36,29,41,.95) 55%,rgba(25,24,28,.98)); }
+header { text-align: center; }
+h1 { font-size: 24px; line-height: 1.5; margin: 0; font-weight: 650; color: #b899f7; background: linear-gradient(105deg,#dbb7db 26%,#9357ff 57%,#764aff 76%); background-clip: text; -webkit-text-fill-color: transparent; }
+header p { color: #aba5b1; margin: 4px 0 32px; }
+input,button { font: inherit; }
+input { width: 100%; min-width: 0; height: 38px; border: 1px solid #454049; border-radius: 9px; padding: 0 12px; color: #f7f5fb; background: #272629; }
+input::placeholder { color: #b6b0bb; }
+input:focus { border-color: #8382b2; background: #393b50; outline: 0; box-shadow: 0 0 0 2px #9b80e026; }
+button,summary { cursor: pointer; }
+button:focus-visible,summary:focus-visible { outline: 2px solid #bea7ff; outline-offset: 3px; }
+.account { background: #39394c; border-color: #4b495f; }
+.password { position: relative; margin: 24px 0; }
+.password input { padding-right: 45px; }
+.eye { position: absolute; inset: 0 2px 0 auto; width: 36px; background: transparent; border: 0; color: #b7b1bf; }
+.eye i { display: inline-block; width: 15px; height: 10px; border: 1.4px solid currentColor; border-radius: 75% 20%; transform: rotate(35deg); position: relative; }
+.eye i::before { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: currentColor; inset: 2px auto auto 4px; }
+.eye[aria-pressed="false"] i::after { content: ""; position: absolute; height: 1px; width: 18px; background: currentColor; left: -3px; top: 3px; transform: rotate(-70deg); }
+.primary { width: 100%; height: 46px; border: 0; border-radius: 8px; background: linear-gradient(110deg,#e44997,#a18abc 49%,#22cde1); color: #151321; font-weight: 700; letter-spacing: .25em; }
+.primary:hover { filter: brightness(1.08); }
+footer { margin-top: 14px; display: flex; gap: 12px; align-items: start; justify-content: space-between; color: #b8b1c0; font-size: 12px; }
+details { flex: 1; min-width: 0; }
+summary { overflow-wrap: anywhere; }
+details label { display: block; padding-top: 10px; }
+details input { margin-top: 4px; }
+.cancel { background: transparent; color: inherit; padding: 0; border: 0; flex-shrink: 0; }
+.status { color: #ffd0df; margin: 16px 0; }
+.status:empty { display: none; }
+main.finished form { display: none; }
+main.finished .status { color: #ede8f7; text-align: center; }
+@media(max-width: 480px) { main { padding: 27px 22px 19px; } .ribbon { inset-inline: -45%; } }
+</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true"><div class="ribbon halo"></div><div class="ribbon bloom"></div><div class="ribbon"></div></div>
+<main class="$state">
+<header><h1>剧集创作，由此开始</h1><p>小吱 AI · 本地插件登录</p></header>
+<p class="status" role="status">$message</p>
+<form method="post">
+<input class="account" name="username" aria-label="账号" placeholder="请输入账号" autocomplete="username" value="$username" required>
+<div class="password">
+<input id="password" type="password" name="password" aria-label="密码" placeholder="请输入密码" autocomplete="current-password" required>
+<button class="eye" type="button" aria-label="显示密码" aria-pressed="false"><i aria-hidden="true"></i></button>
+</div>
+<button class="primary" type="submit">登录</button>
+<footer><details><summary>服务地址 · $host</summary><label>Open API 根地址<input name="base" type="url" value="$base" required $readonly></label></details>
+<button class="cancel" type="submit" name="cancel" value="1" formnovalidate>取消</button></footer>
+</form>
+</main>
+<script nonce="$nonce">
+const eye = document.querySelector('.eye');
+const password = document.querySelector('#password');
+eye.addEventListener('click', () => {
+  const reveal = password.type === 'password';
+  password.type = reveal ? 'text' : 'password';
+  eye.setAttribute('aria-pressed', String(reveal));
+  eye.setAttribute('aria-label', reveal ? '隐藏密码' : '显示密码');
+});
+</script>
+</body>
+</html>
