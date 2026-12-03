@@ -1,11 +1,10 @@
 """Loopback browser dialog for selecting generation settings (Python standard library)."""
 import json
-import os
 import secrets
 import sys
-import tempfile
 import time
 import webbrowser
+from card_delivery import card_delivery, open_card
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -38,14 +37,13 @@ def write_chat_picker(directory, preview, kind, batch_summary=None):
     template = Path(__file__).with_name("generation_chat_picker.html").read_text(encoding="utf-8")
     css = Path(__file__).with_name("picker_actions.css").read_text(encoding="utf-8")
     template = template.replace("__ACTION_CSS__", css)
-    directory.mkdir(parents=True, exist_ok=True)
-    fd, filename = tempfile.mkstemp(prefix="generation-", suffix=".html", dir=directory.resolve())
-    path = Path(filename)
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+    with open_card(directory, "generation") as stream:
+        path = Path(stream.name)
         stream.write(template.replace("__PICKER_ID__", path.stem).replace("__CONFIG__", payload))
     return {"code": 200, "message": "等待选择生成参数", "data": {
-        "status": "needs_confirmation", "submitted": False, "path": str(path), "picker_id": path.stem,
-        "agent_instruction": "用一句话说明生成对象，通过 visualize 在最终回复中嵌入 path。卡片已展示的参数、ID 和操作说明无需在正文重复。"
+        "status": "needs_confirmation", "submitted": False, "picker_id": path.stem,
+        **card_delivery(path),
+        "agent_instruction": "最终回复原样输出 card_markdown（独立一行的卡片引用和浏览器备用链接）。"
                              "收到对应 picker_id 的用户确认后，用原目标与选定的三项参数加 --confirm 提交一次。"
     }}
 

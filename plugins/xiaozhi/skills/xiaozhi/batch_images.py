@@ -21,7 +21,9 @@ class RequestError(RuntimeError):
     def __init__(self, reply):
         super().__init__(reply.get("message") or "CLI 请求失败")
         self.code = reply.get("code")
-        self.batch_key = (reply.get("data") or {}).get("ai_batch_key") if isinstance(reply.get("data"), dict) else None
+        details = reply["data"] if isinstance(reply.get("data"), dict) else {}
+        self.batch_key = details.get("ai_batch_key")
+        self.callback = details.get("call_back_info")
 
 
 def call(*args):
@@ -188,8 +190,12 @@ def submit(args, plan, path):
                 return {"results": results, "remaining": [k for k in plan["selection"] if k not in results],
                         "blocked_item": key, "message": str(error)}
             results[key]["message"] = str(error)
-            if isinstance(error, RequestError) and error.batch_key:
-                results[key]["ai_batch_key"] = error.batch_key
+            if isinstance(error, RequestError):
+                results[key]["code"] = error.code
+                if error.batch_key:
+                    results[key]["ai_batch_key"] = error.batch_key
+                if error.callback is not None:
+                    results[key]["call_back_info"] = error.callback
             save(path, plan)
             break
         save(path, plan)

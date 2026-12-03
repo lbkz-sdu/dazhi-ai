@@ -1,21 +1,16 @@
 """Resolve the reference images belonging to each shot, and render an inline inventory."""
 import hashlib
 import json
-import tempfile
 from html import escape
 from pathlib import Path
-from urllib.parse import urlsplit
+from card_delivery import open_card
+from image_preview import media_url, preview_urls
 
 
 KINDS = {1: "角色", 2: "场景", 3: "道具"}
 
 
-def image_url(value):
-    parsed = urlsplit(value)
-    return value if parsed.scheme in ("https", "http") and parsed.hostname and not parsed.username else ""
-
-
-def read_review(fetch, query):
+def read_review(fetch, query, base):
     data = fetch(query)
     if data.get("project_id") != query["project_id"] or not data.get("ai_auto_batch_key"):
         raise ValueError("分镜清单与当前项目不匹配")
@@ -31,7 +26,8 @@ def read_review(fetch, query):
         missing = []
         for asset in shot["assets"]:
             kind = KINDS[asset["library_type"]]
-            asset["image_url"] = image_url(asset["image_url"])
+            asset["image_url"] = media_url(asset["image_url"])
+            asset.update(preview_urls(asset["image_url"], base, thumbnail=asset.get("thumbnail_url")))
             if not asset["missing"] and not (asset["asset_id"] and asset["media_id"] and asset["image_url"]):
                 asset["missing"] = "缺少可用的图片"
             if asset["missing"]:
@@ -81,16 +77,12 @@ def write_card(directory, review):
                 if asset["missing"]:
                     visual = f'<span class="gap">{escape(asset["missing"])}</span>'
                 else:
-                    url = escape(asset["image_url"], quote=True)
-                    visual = (f'<a href="{url}" target="_blank" rel="noopener noreferrer"><img loading="lazy" '
-                              f'src="{url}" referrerpolicy="no-referrer" alt="{name} · 查看原图"></a>')
+                    visual = "有图"
                 parts.append(f'<figure>{visual}<figcaption>{name}</figcaption></figure>')
             parts.append('</div></div>')
         parts.append('</article>')
     parts.append('</section>')
-    directory.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=directory.resolve(), prefix="shot-assets-", suffix=".html",
-                                     encoding="utf-8", delete=False) as out:
+    with open_card(directory, "shot-assets") as out:
         out.write("<style>" + Path(__file__).with_suffix(".css").read_text(encoding="utf-8") + "</style>")
         out.write("".join(parts))
         return out.name

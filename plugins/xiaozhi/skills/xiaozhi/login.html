@@ -22,8 +22,8 @@ input,button { font: inherit; }
 input { width: 100%; min-width: 0; height: 38px; border: 1px solid #454049; border-radius: 9px; padding: 0 12px; color: #f7f5fb; background: #272629; }
 input::placeholder { color: #b6b0bb; }
 input:focus { border-color: #8382b2; background: #393b50; outline: 0; box-shadow: 0 0 0 2px #9b80e026; }
-button,summary { cursor: pointer; }
-button:focus-visible,summary:focus-visible { outline: 2px solid #bea7ff; outline-offset: 3px; }
+button { cursor: pointer; }
+button:focus-visible { outline: 2px solid #bea7ff; outline-offset: 3px; }
 .account { background: #39394c; border-color: #4b495f; }
 .password { position: relative; margin: 24px 0; }
 .password input { padding-right: 45px; }
@@ -33,11 +33,7 @@ button:focus-visible,summary:focus-visible { outline: 2px solid #bea7ff; outline
 .eye[aria-pressed="false"] i::after { content: ""; position: absolute; height: 1px; width: 18px; background: currentColor; left: -3px; top: 3px; transform: rotate(-70deg); }
 .primary { width: 100%; height: 46px; border: 0; border-radius: 8px; background: linear-gradient(110deg,#e44997,#a18abc 49%,#22cde1); color: #151321; font-weight: 700; letter-spacing: .25em; }
 .primary:hover { filter: brightness(1.08); }
-footer { margin-top: 14px; display: flex; gap: 12px; align-items: start; justify-content: space-between; color: #b8b1c0; font-size: 12px; }
-details { flex: 1; min-width: 0; }
-summary { overflow-wrap: anywhere; }
-details label { display: block; padding-top: 10px; }
-details input { margin-top: 4px; }
+footer { margin-top: 14px; display: flex; gap: 12px; align-items: start; justify-content: flex-end; color: #b8b1c0; font-size: 12px; }
 .cancel { background: transparent; color: inherit; padding: 0; border: 0; flex-shrink: 0; }
 .status { color: #ffd0df; margin: 16px 0; }
 .status:empty { display: none; }
@@ -58,7 +54,7 @@ main.finished .status { color: #ede8f7; text-align: center; }
 <button class="eye" type="button" aria-label="显示密码" aria-pressed="false"><i aria-hidden="true"></i></button>
 </div>
 <button class="primary" type="submit">登录</button>
-<footer><details><summary>服务地址 · $host</summary><label>Open API 根地址<input name="base" type="url" value="$base" required $readonly></label></details>
+<footer>
 <button class="cancel" type="submit" name="cancel" value="1" formnovalidate>取消</button></footer>
 </form>
 </main>

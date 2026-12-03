@@ -13,12 +13,13 @@ from string import Template
 from urllib.parse import parse_qs
 
 DEFAULT_BASE_URL = "https://ai-api.haokanju.cn"
+LOGIN_FAILURE = "请检查账户、密码是否正确"
 CLI = Path(__file__).resolve().parent / "bin" / "lbkz-ai"
 
 
 def login(base, username, password):
     if not base or not username or not password or any(c in password for c in "\r\n"):
-        return False, "请填写服务地址、账号和单行密码。"
+        return False, LOGIN_FAILURE
     try:
         result = subprocess.run(
             [sys.executable, str(CLI), "login", "--username", username, "--password-stdin"],
@@ -26,11 +27,12 @@ def login(base, username, password):
             env={**os.environ, "LBKZ_AI_BASE_URL": base, "PYTHONIOENCODING": "utf-8"},
         )
         reply = json.loads(result.stdout)
-        if result.returncode == 0 and (reply.get("data") or {}).get("logged_in") is True:
+        data = reply.get("data") if isinstance(reply, dict) else None
+        if result.returncode == 0 and isinstance(data, dict) and data.get("logged_in") is True:
             return True, "登录成功，会话已保存。可以关闭此窗口。"
-        return False, "登录失败，请检查账号、密码和服务地址后重试。（状态码 %s）" % reply.get("code", "未知")
+        return False, LOGIN_FAILURE
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False, "登录未完成，请核对服务连接后重试。"
+        return False, LOGIN_FAILURE
 
 
 def run():
@@ -50,16 +52,12 @@ def run():
         def valid(self):
             return self.path == route and self.headers.get("Host") == host
 
-        def page(self, message="", base=DEFAULT_BASE_URL, username="", finished=False):
-            address = configured or base
+        def page(self, message="", username="", finished=False):
             nonce = secrets.token_urlsafe(18)
             body = template.substitute(
                 state="finished" if finished else "",
                 message=html.escape(message),
                 username=html.escape(username),
-                host=html.escape(address.removeprefix("https://").removeprefix("http://")),
-                base=html.escape(address),
-                readonly="readonly" if configured else "",
                 nonce=nonce,
             ).encode()
             self.send_response(200)
@@ -92,12 +90,11 @@ def run():
             if "cancel" in fields:
                 state = "已取消登录"
                 return self.page(state, finished=True)
-            base = configured or fields.get("base", [""])[0].strip()
             username = fields.get("username", [""])[0].strip()
-            ok, message = login(base, username, fields.get("password", [""])[0])
+            ok, message = login(configured or DEFAULT_BASE_URL, username, fields.get("password", [""])[0])
             if ok:
                 state = "登录成功"
-            self.page(message, base, username, finished=ok)
+            self.page(message, username, finished=ok)
 
     with HTTPServer(("127.0.0.1", 0), Form) as server:
         host = "127.0.0.1:%d" % server.server_port

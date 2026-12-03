@@ -2,11 +2,12 @@
 import hashlib
 import hmac
 import json
-import tempfile
 from html import escape
 from pathlib import Path
+from card_delivery import card_delivery, open_card
 from string import Template
-from urllib.parse import urlsplit
+from image_preview import media_url
+from media_results import media_view
 
 
 CATEGORIES = ("角色", "场景", "道具")
@@ -91,11 +92,10 @@ def table_rows(groups, legacy=False):
     return [characters, scenes, props]
 
 
-def cell_html(cell, header):
+def cell_html(cell, header, base):
     if header == "预览":
-        if cell and urlsplit(cell).scheme in ("https", "http") and urlsplit(cell).hostname:
-            url = escape(cell, quote=True)
-            return f'<a href="{url}" target="_blank" rel="noreferrer"><img loading="lazy" src="{url}" alt="查看预览"></a>'
+        if media_url(cell):
+            return "有图"
         status = "预览待核实" if cell == "预览待核实" else "暂无预览"
         return f'<span class="no-preview">{status}</span>'
     if isinstance(cell, list):
@@ -103,12 +103,12 @@ def cell_html(cell, header):
     return escape(text(cell))
 
 
-def write_card(directory, review, tables):
+def write_card(directory, review, tables, base):
     tabs, panels = [], []
     for index, (name, headers, rows) in enumerate(zip(CATEGORIES, HEADERS, tables)):
         tabs.append(f'<button type="button" aria-pressed="{str(index == 0).lower()}">{name} {review["counts"][name]}</button>')
         head = "".join(f'<th scope="col">{col}</th>' for col in headers)
-        body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
+        body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header, base)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
         content = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>" if rows else f"<p>本批没有{name}。</p>"
         footer = f'共 {review["counts"][name]} 个{name}'
         if index == 0:
@@ -116,9 +116,7 @@ def write_card(directory, review, tables):
             footer += f' · {len(outfits)} 套服装 · {sum(not row[-1] for row in outfits)} 套暂无预览'
         content += f'<footer>{footer}</footer>'
         panels.append(f'<div class="asset-panel" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
-    directory.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", prefix="asset-review-", suffix=".html", dir=directory.resolve(),
-                                     encoding="utf-8", delete=False) as output:
+    with open_card(directory, "asset-review") as output:
         template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
         output.write(Template(template).substitute(
             root=Path(output.name).stem, tabs="".join(tabs), panels="".join(panels),
@@ -156,8 +154,24 @@ def review_assets(fetch, project, expected_batch, session, directory, confirmed_
             return batch
         result["review_id"] = review_id
     tables = table_rows(groups, legacy=source == "asset draft-list")
+    images = []
+    for category, rows in zip(CATEGORIES, tables):
+        for row in rows:
+            url = media_url(row[-1])
+            if not url:
+                continue
+            if category == '角色':
+                labels = [row[0], row[2], row[3]]
+            elif category == '场景':
+                labels = row[:3]
+            else:
+                labels = row[:1]
+            name = ' · '.join(str(v) for v in [category, *labels] if v)
+            images.append((name, '', '图片', url, '', '可查看'))
+    if images:
+        result['media_view'] = media_view(images, directory)
     if directory:
-        result["path"] = write_card(directory, result, tables)
+        result.update(card_delivery(write_card(directory, result, tables, session["base_url"])))
     else:
         result["tables"] = {name: {"columns": headers, "rows": rows}
                             for name, headers, rows in zip(CATEGORIES, HEADERS, tables)}

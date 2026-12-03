@@ -6,10 +6,9 @@ Open API 提供独立的 `/cli/v1` HTTP 路由组。CLI 和服务端共用命令
 
 ## 登录
 
-本分发包默认连接 https://ai-api.haokanju.cn。如需显式指定服务地址，可设置 `LBKZ_AI_BASE_URL`。
+分发包已配置默认服务地址，可以直接登录。
 
 ```sh
-export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ./bin/lbkz-ai login --username your-account
 ```
 
@@ -24,7 +23,7 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ./bin/lbkz-ai schema image generate-asset
 ./bin/lbkz-ai project list --page 1 --page-size 20
 ./bin/lbkz-ai episode list --project-id 42
-./bin/lbkz-ai script preview --project-id 42 --episode-number 2 --include-storyboards 1
+./bin/lbkz-ai script storyboard-detail --project-id 42 --episode-number 2
 ./bin/lbkz-ai asset draft-list --project-id 42 --library-type 1
 ./bin/lbkz-ai asset appearance-list --project-id 42 --draft-id 17
 # 用户确认以下生图参数后执行
@@ -61,7 +60,9 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ./bin/lbkz-ai image generate-asset --project-id 14911 --library-type 1 --draft-id 17 --target face
 ```
 
-在支持 Visualize 的 Codex 对话中，Agent 直接给上面的命令加上 `--chat-picker DIR`。DIR 取当前对话提供的可写可视化目录。CLI 在该目录生成独立的 HTML 片段，返回绝对路径 `data.path` 和 `data.picker_id`。Agent 按 Visualize 的规则在回复中嵌入片段，说明本次生成目标。模型下拉框包含全部已启用模型及其 ID，分辨率随模型切换。三个下拉框收起时仅显示当前选择。
+在支持 Visualize 的 Codex 对话中，Agent 直接给上面的命令加上 `--chat-picker DIR`。DIR 取当前对话提供的可写可视化目录。CLI 在该目录生成独立的 HTML 片段，返回绝对路径 `data.path` 和 `data.picker_id`。Agent 在最终回复原样输出 data.card_markdown，同时给出内嵌卡片和同一表单的浏览器链接，说明本次生成目标。模型下拉框包含全部已启用模型及其 ID，分辨率随模型切换。三个下拉框收起时仅显示当前选择。
+
+重发本聊天已有的有效卡片时，可运行 `python3 cli/card_delivery.py 卡片绝对路径`，直接使用返回的 `card_markdown`。旧文件名会生成兼容副本，表单内容和业务确认编号保留。
 
 用户点击“确认生成”后，所选参数通过后续消息回到对话。Agent 匹配选择器 ID 和原始请求，用确认的参数执行一次 `--confirm`。如果客户端不能回传，用户可以复制控件提供的确认文字。没有内嵌能力时，可以选用下面的独立下拉页，或在对话中直接回复参数。
 
@@ -76,6 +77,24 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ## 资产库生图和视频引用
 
 `image generate` 需要 `--library-type` 和 `--asset-id`，指定当前项目的正式资产。素材写入对应库，并沿用现有素材历史记录。默认二级分类为角色「头像」、场景「主场景」、道具「主道具」。要写入指定造型等分类，可传 `--ai-media-second-type`。可从项目资产页取正式资产 ID；剧本草稿仍可通过 `image generate-asset` 提交。
+
+用 `./bin/lbkz-ai asset image-list --project-id 42 --library-type 1` 查询完整角色图片表。类型 2 查场景，3 查道具。命令默认读完该类所有分页，指定 `--page` 可只查一页。返回的 `data.markdown` 可直接在对话中展示；角色按头像和每套造型分别列出图片数量，缺图时保留对应条目。
+
+### 搜索素材库和角色五官
+
+登录后可直接运行，无需项目 ID。两个命令都支持文本、HTTP(S) 图片地址或两者组合。
+
+```bash
+./bin/lbkz-ai asset search-media-list --library-type 2 --text '雨夜的老街' --page-size 10
+./bin/lbkz-ai asset search-character-by-facial --query-text '浓眉、方脸' --limit 5
+./bin/lbkz-ai asset search-character-by-facial --image-url 'https://example.com/face.jpg' --tag-ids 12,34
+```
+
+`search-media-list` 调用 `searchMediaList`，按登录账号可见范围搜索公共造型，`--library-type` 必填（1 角色、2 场景、3 道具）。`search-character-by-facial` 调用 `searchCharacterByFacial`，按原接口检索 casting 角色库，包含未公开角色。两者的 `--tag-ids` 均要求同时命中给出的标签，省略或传 0 表示不限标签。搜索条数默认 20，范围 1–100。返回 JSON 中的 `data.list` 按造型列出命中项，`asset_id` 对应资产，`media_id` 对应造型，`score` 为相似度，`data.total` 是本次实际返回的条数。
+
+两种搜索和项目图片列表默认返回文字列表 `data.markdown`，表后有一个「查看图片详情」链接。点击在本机打开独立 HTML 图集，可查看缩略图并点开高清图。非空结果的 `data.path` 为图集绝对路径，默认保存到 `~/.local/share/lbkz-ai/image-previews/`；可用 `--gallery-dir DIR` 指定目录（兼容 `--chat-picker DIR`）。空结果不生成页面。图集保存列表和图片地址，浏览器打开时加载图片。
+
+含图片或视频的业务响应通过顶层 `media_view.markdown` 返回聊天文字表和一个详情页链接，`media_view.path` 是本机 HTML 绝对路径。搜索和项目图片列表也保留原有 `data.markdown` 与 `data.path`。媒体详情页支持图片放大及手动播放视频；显式下载命令仍写入指定文件。分镜及资产确认的操作卡只展示文字状态，确认步骤和原始 JSON 字段保留。生成中的批次以及没有媒体的结果不生成媒体详情页。
 
 角色图持久化成功后，现有回调和批处理会同步到虚拟人像库。用 `image status` 查看落到哪个资产和分类，以及国内、海外虚拟资产 ID（`ocean_assets_id`、`ocean_oversea_assets_id`）。图片生成成功后，虚拟资产 ID 可能还在写回。
 
@@ -102,6 +121,8 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ```
 
 通过对应的 `status` 命令查询当前账号有权访问的项目批次。`data.state` 沿用现有状态，`0` 为生成中，`1` 为成功，`-1` 为失败。返回字段还包括 `media_id` 和 `media_url`。查询成功的退出码表示请求成功，生成结果由 `data.state` 表示。
+
+实际提交图片生成后，若缺少有效的 `ai_batch_key`，CLI 返回非零退出码并在 `message` 中列出接口或模型返回的原因，提示核实受理状态、改选其他模型后重新确认。接口未提供错误详情时会明确说明。 视频生成缺少批次号时，聊天原样展示固定的 `message`，具体接口原因保存在顶层 `failure_reason`，错误码和原始回调可用于排查。
 
 模型价格返回模型的基础计费字段和分页的配置规则。实际扣费按模型、规格、时长及业务结算结果计算。生成提交会使用现有额度和积分规则，CLI 不自动重发生成请求。若返回失败同时带有 `data.ai_batch_key`，可用该批次号查询。请求超时且没有收到批次号时，先核实任务记录再决定是否重提。
 
@@ -146,11 +167,11 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 
 ## 上传和换绑样本提示词
 
-在 CLI 登录后执行以下命令。上传时每次选一个本地 ZIP，`--type 2` 为资产，`--type 1` 为分镜。文件名使用可打印 ASCII 字符。ZIP 根目录或一级子目录需有符合平台规范的 SKILL.md。项目所在 Open 服务和网关的上传大小限制也适用（仓库默认 HTTP 请求上限 10 MiB，含表单开销）。
+在 CLI 登录后执行以下命令。两个上传命令各接收一个本地 ZIP，自动设置模板类型。用 `--file` 传路径，或用 `--choose-file` 打开本机文件选择器。原通用命令 `script upload-prompt` 仍支持 `--type 2`（资产）和 `--type 1`（分镜）。文件名使用可打印 ASCII 字符。ZIP 根目录或一级子目录需有符合平台规范的 SKILL.md。项目所在 Open 服务和网关的上传大小限制也适用（仓库默认 HTTP 请求上限 10 MiB，含表单开销）。
 
 ```sh
-./bin/lbkz-ai script upload-prompt --project-id "$PROJECT_ID" --type 2 --file ./assets.zip
-./bin/lbkz-ai script upload-prompt --project-id "$PROJECT_ID" --type 1 --file ./storyboard.zip
+./bin/lbkz-ai script upload-asset-prompt --project-id "$PROJECT_ID" --file ./assets.zip
+./bin/lbkz-ai script upload-storyboard-prompt --project-id "$PROJECT_ID" --file ./storyboard.zip
 ```
 
 上传成功后，从各自响应的 `data.id` 取得模板 ID。上传仅登记到当前公司、部门的模板列表，之后可在首次创建剧本或已有批次换绑时选用。已有批次可单独更换一类，也可同时更换。分镜模板要求进阶模式，基础模式项目可在同一次换绑中加 `--gen-mode 2`。
@@ -179,7 +200,7 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 
 返回批次号、状态、三类资产数量，以及按角色服装、场景、道具分组的完整表格。指定 `--ai-auto-batch-key` 可校验当前批次；加 `--chat-picker DIR` 可生成只读对话表格。项目已确认后仍可查询。
 
-在插件中，`script create --chat-picker DIR` 提交剧本一次并轮询本批状态。进入资产待确认时直接返回 `data.path`、项目、批次和 review_id。仍在构建时，用 `script preview --project-id ID --ai-auto-batch-key BATCH --episode-number 1 --chat-picker DIR` 续查。普通 preview 继续返回原始剧本数据。
+在插件中，`script create --chat-picker DIR` 提交剧本一次并轮询本批状态。进入资产待确认时直接返回 `data.card_markdown`、项目、批次和 review_id。仍在构建时，用 `script preview --project-id ID --ai-auto-batch-key BATCH --episode-number 1 --chat-picker DIR` 续查。普通 preview 继续返回原始剧本数据。
 
 列表先由 getScriptPreview 确认状态，再通过 `script asset-list` 调用与线上相同的 getProjectAssetList，分别取齐三类数据。旧 SIT 缺少新 CLI 路由时，插件用同批次的 asset draft-list 显示表格。只有用户核对后，才用原批次和 review_id 调用确认。
 
@@ -204,7 +225,9 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 
 `project_id`（项目 ID）必填；`ai_auto_batch_key`（自动化批次号）可选，必须属于该项目的资产/分镜批次。省略批次号时沿用现有接口，选择项目最新资产/分镜批次。建议将查询结果中的批次号用于确认。查询历史版本时可传 `version_id`，不能与 `ai_auto_batch_key` 同时使用；确认接口不接受历史版本 ID。
 
-查询结果 `data` 中，`characters` 为角色及造型预览，`scenes` 为场景预览，`props` 为道具预览，`episodes` 为分集信息，`stats` / `auto_stats` 为自动化任务状态。项目没有批次时返回 `data: null`。如需分集剧本或分镜，沿用 `--episode-number` 和 `--include-storyboards 1`。
+查询结果 `data` 中，`characters` 为角色及造型预览，`scenes` 为场景预览，`props` 为道具预览，`episodes` 为分集信息，`stats` / `auto_stats` 为自动化任务状态。项目没有批次时返回 `data: null`。查询分集剧本时可用 `--episode-number`。
+
+查询某集已生成的分镜用 `script storyboard-detail --project-id 42 --episode-number 1`，可加 `--ai-auto-batch-key` 指定批次。该命令通过 `GET /cli/v1/script/storyboard-detail` 调用 `getScriptStoryboardDraftDetail`，返回 `data.curtainList` 中的分集同步状态、错误信息和 `storyboardList`，每镜的引用素材在 `mediaList`。
 
 确认对应 `POST /cli/v1/script/confirm-assets`，复用业务 `confirmScriptAssets`：只允许 `stats=2` 且 `auto_stats=4`（资产完成待确认），成功后 `auto_stats=5`，由现有 cron 推进后续分镜流程。其他状态（含重复确认）返回业务错误。此命令本身不提交模型生图、不预扣生成积分；后续生成仍按现有业务规则执行。
 
@@ -213,6 +236,18 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 ```
 
 自动化批次号 `ai_auto_batch_key` 与模型生成批次号 `ai_batch_key` 不同，确认后使用 `script preview` 查询状态，不使用 `image status` / `video status`。
+
+## 重新生成分镜剧本
+
+已有项目可以沿用当前分镜模板，重新拆解一集、多集或整部剧。以下示例预览并提交第 1、3 集，再查询第 1 集的进度和草稿。
+
+```sh
+./bin/lbkz-ai script regenerate --project-id 42 --episode-numbers '[1,3]'
+./bin/lbkz-ai script regenerate --project-id 42 --episode-numbers '[1,3]' --confirm
+./bin/lbkz-ai script storyboard-detail --project-id 42 --episode-number 1 --ai-auto-batch-key "$AUTO_BATCH_KEY"
+```
+
+整部剧用 `--all-episodes` 替换 `--episode-numbers`。可传 `--ai-auto-batch-key` 指定项目内的制作批次。提交通过 `POST /cli/v1/script/regenerate` 调用 `triggerScriptStoryboard`。从响应的 `data.ai_auto_batch_key` 取得批次号；按集提交时以 `pending_episodes` 为准，整包提交时可返回 `sb_push_mode=zip` 和队列状态。资产待确认等业务错误直接返回。
 
 ## 编辑、删除项目自动化剧本中的角色、场景、道具
 
@@ -265,3 +300,28 @@ export LBKZ_AI_BASE_URL=https://ai-api.haokanju.cn
 删除整条草稿沿用软删除 `state=-1`，查询列表会过滤；删除单套服装会从 `extra.appearances` 移除该项。这些操作不会删除正式资产库和底层媒体文件。操作前校验项目可访问、草稿未删除及批次归属，再由原业务接口校验负责人/部门/组写权限；能查看项目不代表能编辑。
 
 对应接口为 `POST /cli/v1/script/edit-asset`、`POST /cli/v1/script/delete-asset`。响应沿用 `code/message/data`，编辑成功返回草稿 `id`、`asset_type`、`field`、`outfit_id`，删除成功返回草稿 `id`、`asset_type`（删除服装另含 `outfit_id`）。没有模型生成批次号，不使用生图积分预扣中间件。
+
+### 查询账号积分消耗
+
+登录后运行 `bin/lbkz-ai credits usage`，返回可打开的本地 HTML 文件路径。报表使用白底黑字，顶部展示当前账号可见范围内累计消耗、任务数和总积分限制。明细默认查询服务端当天，每页 20 条。预扣和成功均计入消耗，表头积分为所选日期内全部匹配记录的合计。额度为 -1 时显示“不限制”，找不到额度记录时显示“未配置”。
+
+```sh
+bin/lbkz-ai credits usage --start-date 2026-11-29 --end-date 2026-11-29 --html ./积分消耗.html
+bin/lbkz-ai credits usage --start-date 2026-11-29 --page 2 --page-size 20 --json
+```
+
+只传一个日期即查询该日。`--html` 指定保存位置，`--json` 返回该页原始数据。分页参数 `--page` 从 1 开始，`--page-size` 可取 1 至 100。
+
+## 智能剪辑
+
+```sh
+./bin/lbkz-ai smartclip sources --project-id 42 --curtain-id 107 --page 1 --page-size 20
+./bin/lbkz-ai smartclip create --project-id 42 --text-file episode.txt --storyboard-ids '[31,28]'
+# 核对剧本与分镜顺序后，加 --confirm 提交
+./bin/lbkz-ai smartclip create --project-id 42 --text-file episode.txt --storyboard-ids '[31,28]' --confirm
+./bin/lbkz-ai smartclip list --project-id 42 --page 1 --page-size 20
+./bin/lbkz-ai smartclip detail --project-id 42 --id 51
+./bin/lbkz-ai smartclip download --project-id 42 --ids '[51,52]' --output-dir ./clips
+```
+
+从 sources 选择已有视频的分镜行 ID，数组顺序即剪辑顺序。剧本也可通过 `--script-content` 传入。提交按输入视频总时长预扣积分，返回 `data.id`。detail 按此 ID 查询，状态为 processing、success 或 failed。成功后可获取 clip_url 和可用的 zip_url。批量下载会列出已保存的文件和失败项，已有同名文件会被保留。

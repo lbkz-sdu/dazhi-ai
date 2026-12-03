@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>$title</title>
+<style>
+:root {color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif}
+body {margin: 2rem auto; max-width: 76rem; padding: 0 1rem}
+section {overflow-x: auto}
+table {border-collapse: collapse; width: 100%}
+th, td {text-align: left; padding: .55rem; border-bottom: 1px solid #8886}
+td img {width: 12rem; max-width: 48vw; height: auto; display: block}
+td video {width: 26rem; max-width: 75vw; max-height: 60vh}
+dialog {max-width: 94vw; border: 0; border-radius: .5rem}
+dialog img {display: block; max-width: 88vw; max-height: 78vh; object-fit: contain}
+dialog::backdrop {background: #0009}
+</style>
+</head>
+<body>
+<h1>$title</h1>
+<section><table><thead><tr>$headers</tr></thead><tbody>$rows</tbody></table></section>
+<dialog aria-label="高清图片"><form method="dialog"><button>关闭</button></form>
+<p role="status"></p><img alt="高清图片"></dialog>
+<script>
+const dialog = document.querySelector('dialog');
+const picture = dialog.querySelector('img');
+const statusText = dialog.querySelector('[role=status]');
+picture.onload = () => { statusText.textContent = ''; picture.hidden = false; };
+picture.onerror = () => { statusText.textContent = '原图加载失败，请重新查询后再试。'; };
+document.querySelector('table').addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const original = new URL(link.dataset.original || decodeURIComponent(link.hash.slice(1)));
+    if (!['http:', 'https:'].includes(original.protocol)) return;
+    event.preventDefault();
+    picture.hidden = true;
+    statusText.textContent = '正在加载原图…';
+    picture.src = original.href;
+    dialog.showModal();
+});
+dialog.addEventListener('close', () => picture.removeAttribute('src'));
+</script>
+</body></html>

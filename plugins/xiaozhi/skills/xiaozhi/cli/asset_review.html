@@ -87,14 +87,14 @@ $panels
     if (button.disabled) return;
     sent = true;
     button.disabled = true;
+    const prompt = '我已核对并确认项目 #$project 的全部角色、场景和道具。批次 ' + root.dataset.batch + '，review_id=$review';
     try {
-      await window.openai.sendFollowUpMessage({title:'确认全部资产',prompt:
-        '我已核对并确认项目 #$project 的全部角色、场景和道具。批次 ' + root.dataset.batch + '，review_id=$review'});
+      await window.openai.sendFollowUpMessage({title:'确认全部资产', prompt});
       status.textContent = '确认已发送。';
     } catch {
       sent = false;
       button.disabled = false;
-      status.textContent = '请在对话中回复“确认这份完整资产清单”。';
+      status.textContent = '请复制并回复到原对话：' + prompt;
     }
   };
 })();
