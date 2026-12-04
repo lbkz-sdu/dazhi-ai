@@ -1,7 +1,11 @@
 """Display authorized media in lists without navigating to an attachment."""
+import hashlib
 import re
+import subprocess
+import sys
 import tempfile
 from html import escape
+from itertools import count
 from pathlib import Path
 from string import Template
 from urllib.parse import quote, urlsplit
@@ -28,8 +32,8 @@ def media_url(path, domain=''):
 
 
 def preview_urls(path, base, domain='', thumbnail=''):
-    original = media_url(path, domain)
     thumb = media_url(thumbnail, domain)
+    original = media_url(path, domain) or thumb
     if not original:
         return {'thumbnail_url': '', 'preview_url': ''}
     parts = urlsplit(original)
@@ -38,6 +42,72 @@ def preview_urls(path, base, domain='', thumbnail=''):
             'ai-video.haokanju.cn', 'oversea-media-ai.haokanju.cn', 'lbkz-media-ai.tos-cn-beijing.volces.com'}:
         thumb = original + '?x-tos-process=image/resize,w_480'
     return {'thumbnail_url': thumb, 'preview_url': base.rstrip('/') + '/cli/v1/image-preview#' + quote(original, safe='')}
+
+
+def write_thumbnail(source, output):
+    if sys.platform == 'darwin':
+        subprocess.run(['/usr/bin/sips', '-s', 'format', 'png', '-Z', '240', str(source),
+                        '--out', str(output)], capture_output=True, check=True, timeout=20)
+    else:
+        from PIL import Image, ImageOps
+        with Image.open(source) as image:
+            image.thumbnail((240, 240))
+            ImageOps.exif_transpose(image).convert('RGBA').save(output)
+
+
+def cached_thumbnail(media_id, original, source=None):
+    """Only read local originals explicitly supplied to the CLI."""
+    if not str(media_id).isascii() or not str(media_id).isdigit() or not original:
+        return ''
+    parts = urlsplit(original)
+    path = parts.path.lstrip('/')
+    # Upload keys include a unique server-issued object ID, shared by regional CDN hosts.
+    identity = path if re.fullmatch(r'\d+/uploads/\d+/[a-f0-9]{32}\.\w+', path) else original
+    key = hashlib.sha256(identity.encode()).hexdigest()
+    folder = Path.home() / '.local/share/lbkz-ai/image-previews/thumbnails'
+    target = folder / f'{media_id}-{key}.png'
+    try:
+        if source is None:
+            return str(target) if target.is_file() else ''
+        source = Path(source).expanduser().resolve(strict=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, suffix='.png', delete=False) as tmp:
+            output = Path(tmp.name)
+        try:
+            write_thumbnail(source, output)
+            if output.stat().st_size:
+                output.replace(target)
+                return str(target)
+        finally:
+            output.unlink(missing_ok=True)
+    except (ImportError, OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return ''
+
+
+DETAIL = '[查看图片详情][本次图片列表]'
+
+
+def chat_image(label, urls, local=''):
+    if local:
+        target = quote(local, safe='/')
+    elif urls['thumbnail_url']:
+        target = quote(urls['thumbnail_url'], safe=":/?#%&=+$,@;!~*-._")
+    else:
+        return DETAIL if urls['preview_url'] else '暂无预览'
+    return f'![{cell(label or "缩略图")}]({target}) {DETAIL}'
+
+
+def list_preview(label, path, base, domain, thumbnail, media_id, local_images):
+    urls = preview_urls(path, base, domain, thumbnail)
+    original = media_url(path, domain) or urls['thumbnail_url']
+    source = (local_images or {}).get(str(media_id))
+    if source and not original:
+        original = Path(source).expanduser().absolute().as_uri()
+    local = cached_thumbnail(media_id, original, source)
+    if local and not urls['preview_url']:
+        urls = {'thumbnail_url': Path(local).as_uri(), 'preview_url': original}
+    return urls, chat_image(label, urls, local)
 
 
 def html_image(label, urls, original=None):
@@ -51,7 +121,7 @@ def html_image(label, urls, original=None):
     return f'<a{source} href="{escape(urls["preview_url"], quote=True)}" target="_blank" rel="noopener noreferrer">{content}</a>'
 
 
-def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情"):
+def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表"):
     if not rows:
         return
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
@@ -68,22 +138,32 @@ def attach_gallery(data, title, headers, rows, directory, link_label="查看图�
         gallery.write(page)
     data['path'] = gallery.name
     path = quote(gallery.name, safe='/:~._-')
+    has_image_links = DETAIL in data['markdown']
+    if has_image_links and reference != '本次图片列表':
+        data['markdown'] = data['markdown'].replace(DETAIL, f'[查看图片详情][{reference}]')
     data['markdown'] += f'\n\n[{link_label}]({path})'
+    if has_image_links:
+        data['markdown'] += f'\n\n[{reference}]: {path}'
 
 
-def search_previews(data, base, directory=None):
+def search_previews(data, base, directory=None, local_images=None):
     rows = data['list']
     card_rows = []
-    lines = ['| 资产 | 造型 | 资产 ID | media_id | 相似度 | 预览 |', '|---|---|---|---|---|---|']
+    numbers = count(1)
+    headers = ['图号', '资产', '造型', '资产 ID', 'media_id', '相似度', '预览']
+    lines = ['| ' + ' | '.join(headers) + ' |', '| ' + ' | '.join(['---'] * len(headers)) + ' |']
     for row in rows:
         name = row.get('asset_name') or ''
         style = row.get('ai_media_second_type') or ''
-        urls = preview_urls(row.get('media_url'), base, row.get('domain') or '', row.get('thumbnail_url'))
+        urls, preview = list_preview(style or name, row.get('media_url'), base, row.get('domain') or '',
+                                     row.get('thumbnail_url'), row.get('media_id'), local_images)
         row.update(urls)
-        fields = [name, style, row.get('asset_id', ''), row.get('media_id', ''), row.get('score', '')]
+        row['image_number'] = next(numbers) if urls['preview_url'] else None
+        fields = [row['image_number'] or '—', name, style, row.get('asset_id', ''),
+                  row.get('media_id', ''), row.get('score', '')]
         card_rows.append((fields, html_image(style or name, urls)))
         values = [cell(v) for v in fields]
-        values.append('有图' if urls['preview_url'] else '暂无预览')
+        values.append(preview)
         lines.append('| ' + ' | '.join(values) + ' |')
     data['markdown'] = '\n'.join(lines) if rows else '没有匹配项'
-    attach_gallery(data, '素材搜索 · 图片详情', ['资产', '造型', '资产 ID', 'media_id', '相似度', '预览'], card_rows, directory)
+    attach_gallery(data, '素材搜索 · 图片详情', headers, card_rows, directory)

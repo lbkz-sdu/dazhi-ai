@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import stat
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,10 @@ def parse(commands):
             subparsers[group] = groups.add_parser(group).add_subparsers(dest="action", required=True)
         command = subparsers[group].add_parser(action, help=spec["summary"], description=spec["summary"])
         command.add_argument("--input", metavar="@FILE", help="JSON object from @file, @- (stdin), or inline JSON")
+        if name in ("upload credentials", "asset upload-image"):
+            image_files = command.add_mutually_exclusive_group(required=True)
+            image_files.add_argument("--file", type=Path, help="本地图片路径")
+            image_files.add_argument("--choose-file", action="store_true", help="打开本机图片选择窗口")
         if spec.get("file_field"):
             files = command.add_mutually_exclusive_group(required=True)
             files.add_argument("--file", type=Path, help="本地样本提示词 ZIP 文件")
@@ -85,11 +90,14 @@ def parse(commands):
             review.add_argument("--confirm-review", metavar="REVIEW_ID", help="用户核对三类资产后提交该清单")
         if name == "script asset-review-list":
             command.add_argument("--chat-picker", type=Path, metavar="DIR", help="在指定目录生成只读资产列表")
-        if name in ("asset search-media-list", "asset search-character-by-facial", "asset image-list"):
+        if name in ("asset search-media-list", "asset search-character-by-facial", "asset image-list", "asset character-images"):
             command.add_argument("--gallery-dir", "--chat-picker", dest="chat_picker", type=Path, metavar="DIR",
                                  help="指定浏览器图片详情页的保存目录")
         elif group in ('asset', 'episode', 'image', 'project', 'script', 'smartclip', 'video'):
             command.add_argument("--gallery-dir", type=Path, metavar="DIR", help="本次媒体结果的 HTML 目录")
+        if name in ("asset search-media-list", "asset search-character-by-facial", "asset image-list"):
+            command.add_argument("--local-image", nargs=2, metavar=("MEDIA_ID", "FILE"), action="append",
+                                 help="使用已下载的本地图片生成缩略图，可重复指定")
         if name == "video shot-assets":
             command.add_argument("--chat-picker", type=Path, metavar="DIR", help="生成分镜参考图清单")
         if name == "video generate":
@@ -134,16 +142,14 @@ def base_url(value):
         raise CliError(400, "Invalid LBKZ_AI_BASE_URL")
     if not host or base.username is not None or base.query or base.fragment:
         raise CliError(400, "Invalid LBKZ_AI_BASE_URL")
-    loopback = host in {"localhost", "127.0.0.1", "::1"}
-    sit_api = host == "sit-api-test-v5.haokanju.cn" and port in (None, 80) and base.path in ("/ai-open", "/ai-open/")
-    if base.scheme != "https" and not (base.scheme == "http" and (loopback or sit_api)):
-        raise CliError(400, "LBKZ_AI_BASE_URL requires HTTPS except for loopback and the configured SIT endpoint")
+    if base.scheme != "https":
+        raise CliError(400, "The production API requires HTTPS")
     return base.geturl().rstrip("/")
 
 
 def session_path():
     override = os.environ.get("LBKZ_AI_SESSION_FILE")
-    return Path(override).expanduser() if override else Path.home() / ".config" / "lbkz-ai" / "production" / "session.json"
+    return Path(override).expanduser() if override else Path.home() / ".config" / "lbkz-ai" / "session-production.json"
 
 
 def read_session():
@@ -162,7 +168,7 @@ def read_session():
             or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", session["login_token"])):
         raise CliError(401, "Invalid login session. Run lbkz-ai login.")
     session["base_url"] = base_url(session["base_url"])
-    selected = (os.environ.get("LBKZ_AI_BASE_URL", "").strip() or "https://ai-api.haokanju.cn")
+    selected = 'https://ai-api.haokanju.cn'
     if selected and base_url(selected) != session["base_url"]:
         raise CliError(401, "The saved session belongs to another API URL. Run lbkz-ai login.")
     return session
@@ -192,7 +198,7 @@ def prompt(value, label, option):
 
 
 def login(args, spec):
-    base = base_url((os.environ.get("LBKZ_AI_BASE_URL", "").strip() or "https://ai-api.haokanju.cn"))
+    base = base_url('https://ai-api.haokanju.cn')
     username = prompt(args.username, "Account", "--username")
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\r\n")
@@ -222,13 +228,14 @@ def login(args, spec):
     return {"code": 200, "message": "ok", "data": {"logged_in": True}}
 
 
-def choose_prompt_zip():
+def choose_local_file(title, extensions):
     if sys.platform == "darwin":
-        dialog = ('try\nreturn POSIX path of (choose file with prompt "选择样本提示词 ZIP" '
-                  'of type {"zip"})\non error number -128\nreturn ""\nend try')
+        types = ", ".join(f'"{ext}"' for ext in extensions)
+        dialog = (f'try\nreturn POSIX path of (choose file with prompt "{title}" '
+                  f'of type {{{types}}})\non error number -128\nreturn ""\nend try')
         reply = subprocess.run(["/usr/bin/osascript", "-e", dialog], capture_output=True, text=True)
         if reply.returncode:
-            raise CliError(400, "无法打开选取窗口，请使用 --file 指定 ZIP 路径")
+            raise CliError(400, "无法打开选取窗口，请使用 --file 指定文件路径")
         selected = reply.stdout.rstrip("\n")
     else:
         try:
@@ -237,15 +244,19 @@ def choose_prompt_zip():
             root = tkinter.Tk()
             try:
                 root.withdraw()
-                selected = filedialog.askopenfilename(parent=root, title="选择样本提示词 ZIP",
-                                                      filetypes=[("ZIP", "*.zip")])
+                selected = filedialog.askopenfilename(parent=root, title=title,
+                                                      filetypes=[(title, " ".join("*." + ext for ext in extensions))])
             finally:
                 root.destroy()
         except ImportError:
-            raise CliError(400, "本机缺少文件选择器，请使用 --file 指定 ZIP 路径")
+            raise CliError(400, "本机缺少文件选择器，请使用 --file 指定文件路径")
         except tkinter.TclError:
-            raise CliError(400, "无法打开选取窗口，请使用 --file 指定 ZIP 路径")
+            raise CliError(400, "无法打开选取窗口，请使用 --file 指定文件路径")
     return Path(selected) if selected else None
+
+
+def choose_prompt_zip():
+    return choose_local_file("选择样本提示词 ZIP", ["zip"])
 
 
 def zip_form(params, path):
@@ -447,6 +458,16 @@ def valid_value(value, rule):
 def cli_commands():
     """Extend the HTTP schema with local CLI controls; e.g. lbkz-ai model images."""
     commands = json.loads(COMMANDS.read_text(encoding="utf-8"))
+    commands["upload credentials"] = {
+        "summary": "为 --file 获取单文件 TOS PUT 凭证并写入本机私有文件",
+        "sources": ["upload sign"], "args": {"project_id": "positive"}, "required": ["project_id"],
+    }
+    commands["asset upload-image"] = {
+        "summary": "上传 --file 到正式资产或草稿，kind 为 character、appearance、scene 或 prop，造型图加 --label",
+        "sources": ["upload sign", "upload finish"],
+        "required": ["project_id", "kind"],
+        "args": {k: v for k, v in commands["upload finish"]["args"].items() if k != "upload_id"},
+    }
     commands["script asset-review-list"] = {
         "summary": "只读查询当前批次完整的自动化资产拆解确认列表；默认 JSON，--chat-picker DIR 输出对话表格",
         "method": "GET", "auth": "project", "required": ["project_id"],
@@ -457,6 +478,10 @@ def cli_commands():
     commands["video shot-assets"]["summary"] += "; --chat-picker DIR shows per-shot reference status and missing assets"
     commands["video generate"]["summary"] += "; for existing shots use --shot-review from the reference list"
     commands["smartclip create"]["summary"] += "；--text-file 读取剧本，预览后加 --confirm 提交"
+    commands["image download"] = {
+        "summary": "批量下载查询结果中的图片；--result 指向查询 JSON 或 -（标准输入），默认保存到插件的 downloads/images/ 并返回本机绝对路径",
+        "sources": [], "required": ["result"], "args": {"result": "string", "output_dir": "string"},
+    }
     commands["smartclip download"] = {
         "summary": "下载选中成片及可用的 ZIP 结果文件", "sources": ["smartclip detail"],
         "required": ["project_id", "ids", "output_dir"],
@@ -475,14 +500,14 @@ def cli_commands():
                 **spec, "summary": verb + label,
                 "required": [k for k in spec["required"] if k != "type"],
                 "args": {k: v for k, v in spec["args"].items() if k != "type"},
-                "fixed_params": {"type": skill_type},
+                "fixed_params": {"type": skill_type}, "sources": [source],
             }
     for action, model_type in [("images", 1), ("videos", 2)]:
         listing = commands["model list"]
         commands["model " + action] = {
             **listing, "summary": "List all active " + action[:-1] + " models unless pagination is specified",
             "args": {k: v for k, v in listing["args"].items() if k != "model_type"},
-            "fixed_params": {"model_type": model_type},
+            "fixed_params": {"model_type": model_type}, "sources": ["model list", "model pricing"],
         }
     for name in ("image generate", "image generate-asset", "video generate"):
         commands[name]["confirmation_fields"] = ["model_id", "resolution", "aspect_ratio"]
@@ -619,18 +644,77 @@ def generation_settings(commands, spec, params, kind, chat_dir=None):
     return {"code": 200, "message": "等待用户确认生成参数", "data": data}
 
 
+def visible_commands(commands):
+    session = read_session()
+    reply = request(commands["feature list"], {}, session["base_url"], session)
+    if reply["code"] != 200:
+        raise CliError(reply["code"], reply.get("message") or "无法查询当前账号的功能")
+    features = reply.get("data")
+    if not isinstance(features, list):
+        raise CliError(502, "功能清单格式异常")
+    allowed = set()
+    for feature in features:
+        names = feature.get("commands") if isinstance(feature, dict) else None
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise CliError(502, "功能清单格式异常")
+        allowed.update(names)
+    if not {"login", "feature list"}.issubset(allowed):
+        raise CliError(502, "功能清单缺少登录或查询入口")
+    # Local aliases and composite commands require all of their server commands.
+    return {name: spec for name, spec in commands.items()
+            if all(source in allowed for source in spec.get("sources", [name]))}
+
+
 def run():
     commands = cli_commands()
-    args = parse(commands)
-    result = execute(commands, args)
-    if args.group not in ('schema', 'login', 'credits'):
+    argv = sys.argv[1:]
+    target = " ".join(argv[:2])
+    local_entries = ("login", "feature list", "image download")
+    if argv[:1] == ["login"] or target in local_entries or argv == ["schema", "image", "download"]:
+        available = {name: commands[name] for name in local_entries}
+    else:
+        try:
+            available = visible_commands(commands)
+        except CliError:
+            if argv not in ([], ["-h"], ["--help"], ["schema"], ["schema", "login"]):
+                raise
+            available = {name: commands[name] for name in ("login", "image download")}
+        if target in commands and target not in available:
+            raise CliError(404, "无此功能")
+    args = parse(available)
+    result = execute(available if args.group == "schema" else commands, args)
+    if target != "image download" and args.group not in ('schema', 'login', 'credits', 'feature'):
         sys.path.insert(0, str(COMMANDS.parent))
-        from media_results import add_media_view
+        from media_results import add_media_view, show_saved_images
         try:
             add_media_view(result, args.group, args.action, getattr(args, 'gallery_dir', None))
         except OSError as error:
             # Keep the original business result, including batch IDs, if the report cannot be saved.
             result['preview_error'] = f'未能写入媒体详情页：{error}'
+        # Some read-only asset searches use POST. Other queries expose numbered media via media_view.
+        asset_list = target in ('asset search-media-list', 'asset search-character-by-facial',
+                                'asset image-list', 'asset character-images')
+        read_only = commands[target].get('method') == 'GET' or (
+            args.group == 'script' and args.action == 'confirm-assets' and not args.confirm_review)
+        data = result.get('data')
+        review_card = (args.group == 'script' and getattr(args, 'chat_picker', None)
+                       and result.get('code') == 200 and isinstance(data, dict) and 'tables' in data
+                       and target in ('script create', 'script preview', 'script asset-review-list', 'script confirm-assets'))
+        query_images = (read_only or review_card) and (result.get('media_view') or {}).get('images')
+        if result.get('code') == 200 and (asset_list or query_images):
+            from image_download import download_images
+            try:
+                result['image_download'] = download_images(result)['data']
+                show_saved_images(result)
+            except (OSError, ValueError, sqlite3.Error) as error:
+                result['image_download'] = {'files': [], 'errors': [{'message': str(error)}]}
+        if review_card:
+            from asset_review import write_card
+            try:
+                data.update(write_card(args.chat_picker, data, result.get('image_download', {}).get('files', [])))
+                del data['tables']
+            except OSError as error:
+                result['preview_error'] = f'未能写入资产确认卡片：{error}'
     return result
 
 
@@ -638,7 +722,7 @@ def execute(commands, args):
     if args.group == "schema":
         name = " ".join(args.command)
         if name and name not in commands:
-            raise CliError(400, "Unknown command")
+            raise CliError(404, "无此功能")
         selected = {name: commands[name]} if name else commands
         return {"code": 200, "message": "ok", "data": selected}
     if args.group == "login":
@@ -672,6 +756,15 @@ def execute(commands, args):
     for name, value in params.items():
         if not valid_value(value, spec["args"][name]):
             raise CliError(400, "Invalid parameter: " + name)
+    if (args.group, args.action) == ("image", "download"):
+        sys.path.insert(0, str(COMMANDS.parent))
+        from image_download import download_images
+        try:
+            result = read_json("@" + params["result"])
+            directory = Path(params["output_dir"]).expanduser() if "output_dir" in params else None
+            return download_images(result, directory)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            raise CliError(400, f"无法批量下载图片：{error}") from error
     if spec.get("any_of") and not set(spec["any_of"]).intersection(params):
         raise CliError(400, "请至少提供一项：" + " 或 ".join("--" + field.replace("_", "-") for field in spec["any_of"]))
     if args.group == "script" and args.action == "bind-prompts" and not {"asset_skill_id", "skill_id"}.intersection(params):
@@ -817,15 +910,37 @@ def execute(commands, args):
         return submit_generation(spec, params, session)
     params.update(spec.get("fixed_params", {}))
     session = video_session if video else read_session()
+    if (args.group, args.action) in {("upload", "credentials"), ("asset", "upload-image")}:
+        sys.path.insert(0, str(COMMANDS.parent))
+        from local_images import upload
+
+        def upload_call(command, query):
+            try:
+                return request(commands[command], query, session["base_url"], session)
+            except CliError as error:
+                return {"code": error.code, "message": str(error), "data": None}
+
+        path = args.file or choose_local_file("选择资产图片", ["png", "jpg", "jpeg", "webp", "gif"])
+        if path is None:
+            return {"code": 200, "message": "已取消上传", "data": {"cancelled": True}}
+        try:
+            return upload(path, params, args.group == "upload", upload_call,
+                          urllib.request.build_opener(NoRedirect()))
+        except (OSError, ValueError) as error:
+            raise CliError(400, str(error)) from error
+    if (args.group, args.action) == ("upload", "sign"):
+        sys.path.insert(0, str(COMMANDS.parent))
+        from local_images import save_credentials
+        return save_credentials(request(spec, params, session["base_url"], session))
     if args.group == "asset" and args.action in ("search-character-by-facial", "search-media-list"):
         sys.path.insert(0, str(COMMANDS.parent))
         from image_preview import search_previews
 
         result = request(spec, params, session["base_url"], session)
         if result["code"] == 200:
-            search_previews(result["data"], session["base_url"], args.chat_picker)
+            search_previews(result["data"], session["base_url"], args.chat_picker, dict(args.local_image or []))
         return result
-    if args.group == "asset" and args.action == "image-list":
+    if args.group == "asset" and args.action in ("image-list", "character-images"):
         sys.path.insert(0, str(COMMANDS.parent))
         from project_images import image_list
 
@@ -838,7 +953,10 @@ def execute(commands, args):
                 raise CliError(result["code"], result.get("message", "查询项目图片失败"))
             return result["data"]
 
-        return image_list(params, fetch, session["base_url"], args.chat_picker)
+        if args.action == "character-images":
+            from character_picker import character_images
+            return character_images(params, fetch, args.chat_picker)
+        return image_list(params, fetch, session["base_url"], args.chat_picker, dict(args.local_image or []))
     if args.group == "smartclip" and args.action == "download":
         sys.path.insert(0, str(COMMANDS.parent))
         from smartclip_download import download_clips

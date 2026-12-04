@@ -7,8 +7,7 @@ $css
   padding: 16px;
   font: 13px/1.55 system-ui, sans-serif;
 }
-.asset-review header, .asset-review nav { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
-.asset-review header { justify-content: space-between; }
+.asset-review nav { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
 .asset-review h3 { margin: 0; color: inherit; font-size: 16px; }
 .asset-review header small, .asset-review footer, .asset-review [role=status] { color: #555; }
 .asset-review nav { margin: 12px 0 8px; border-bottom: 1px solid #ddd; }
@@ -33,18 +32,18 @@ $css
 .asset-review th { position: sticky; top: 0; white-space: nowrap; font-weight: 600; }
 .asset-review .ref-number { display: inline-block; margin-right: .35em; white-space: nowrap; }
 .asset-review .no-preview { color: #555; white-space: nowrap; }
-.asset-review img { width: 64px; height: 48px; object-fit: contain; }
+.asset-review img { display: block; width: 96px; height: 60px; object-fit: contain; border-radius: 4px; }
 .asset-review footer { text-align: right; padding: 6px 0; }
 .asset-review [role=status] { font-size: 12px; margin: 5px 0; }
-.asset-review .xiaozhi-picker-actions .btn { padding: 6px 15px; border-radius: 7px; }
+.asset-review .xiaozhi-picker-actions .btn { cursor: pointer; padding: 6px 15px; border-radius: 7px; }
 </style>
 <section class="asset-review" id="$root" data-batch="$batch">
-<header><div><h3>自动化资产拆解确认</h3><small>项目 #$project</small></div>
-<div class="xiaozhi-picker-actions">$button</div></header>
+<header><h3>自动化资产拆解确认</h3><small>项目 #$project</small></header>
 <nav aria-label="资产类别">$tabs</nav>
 <input type="search" aria-label="按名称搜索当前类别" placeholder="搜索角色名">
 $panels
 <p role="status" aria-live="polite"></p>
+<div class="xiaozhi-picker-actions">$button</div>
 </section>
 <script>
 (() => {
@@ -53,8 +52,6 @@ $panels
   const panels = [...root.querySelectorAll('.asset-panel')];
   const button = root.querySelector('.btn-primary');
   const status = root.querySelector('[role=status]');
-  const viewed = new Set();
-  let sent = false;
   let active = 0;
   const search = root.querySelector('input');
   function filterRows() {
@@ -70,32 +67,26 @@ $panels
     search.placeholder = ["搜索角色名", "搜索场景名", "搜索道具名"][index];
     search.value = "";
     filterRows();
-    viewed.add(index);
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-pressed', index === i ? 'true' : 'false');
       panels[i].hidden = index !== i;
     });
-    if (!button) return;
-    const unread = tabs.filter((tab, i) => panels[i].querySelector('tbody') && !viewed.has(i));
-    button.disabled = sent || unread.length > 0;
-    if (!sent) status.textContent = unread.length ? '待查看：' + unread.map(tab => tab.textContent).join('、') : '';
   }
   tabs.forEach((tab, i) => tab.onclick = () => show(i));
   show(0);
   if (!button) return;
   button.onclick = async () => {
     if (button.disabled) return;
-    sent = true;
     button.disabled = true;
     const prompt = '我已核对并确认项目 #$project 的全部角色、场景和道具。批次 ' + root.dataset.batch + '，review_id=$review';
     try {
       await window.openai.sendFollowUpMessage({title:'确认全部资产', prompt});
       status.textContent = '确认已发送。';
     } catch {
-      sent = false;
       button.disabled = false;
       status.textContent = '请复制并回复到原对话：' + prompt;
     }
   };
+  button.disabled = false;
 })();
 </script>

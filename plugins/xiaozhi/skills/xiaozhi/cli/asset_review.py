@@ -1,12 +1,16 @@
 """Build the in-chat asset review from every page of the three draft catalogs."""
+import base64
 import hashlib
 import hmac
 import json
+import mimetypes
+import subprocess
+import tempfile
 from html import escape
 from pathlib import Path
 from card_delivery import card_delivery, open_card
 from string import Template
-from image_preview import media_url
+from image_preview import media_url, write_thumbnail
 from media_results import media_view
 
 
@@ -92,28 +96,63 @@ def table_rows(groups, legacy=False):
     return [characters, scenes, props]
 
 
-def cell_html(cell, header, base):
+def local_previews(images, files):
+    paths = {item["image_number"]: Path(item["local_path"]) for item in files}
+    previews = {}
+    by_path = {}
+    with tempfile.TemporaryDirectory() as work:
+        thumb = Path(work) / "thumbnail.png"
+        for image in images:
+            path = paths.get(image["image_number"])
+            if path is None:
+                continue
+            if path not in by_path:
+                try:
+                    write_thumbnail(path, thumb)
+                    preview_file, mime = thumb, "image/png"
+                except (ImportError, OSError, ValueError, subprocess.SubprocessError):
+                    # Inline the downloaded original when a local resize codec is unavailable.
+                    preview_file, mime = path, mimetypes.guess_type(path.name)[0] or "image/avif"
+                try:
+                    payload = base64.b64encode(preview_file.read_bytes()).decode("ascii")
+                except OSError:
+                    continue
+                src = f"data:{mime};base64,{payload}"
+                by_path[path] = (src, path.as_uri())
+            previews[image["url"]] = by_path[path]
+    return previews
+
+
+def cell_html(cell, header, previews):
     if header == "预览":
-        if media_url(cell):
-            return "有图"
+        url = media_url(cell)
+        if url in previews:
+            src, original = previews[url]
+            return (f'<a href="{escape(original, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                    f'<img src="{escape(src, quote=True)}" loading="lazy" alt="资产预览"></a>')
         status = "预览待核实" if cell == "预览待核实" else "暂无预览"
+        if url:
+            status = "图片下载失败"
         return f'<span class="no-preview">{status}</span>'
     if isinstance(cell, list):
         return " ".join(f'<span class="ref-number">{escape(str(v))}</span>' for v in cell) or "—"
     return escape(text(cell))
 
 
-def write_card(directory, review, tables, base):
+def write_card(directory, review, files):
+    images = review.get("media_view", {}).get("images", [])
+    previews = local_previews(images, files)
     tabs, panels = [], []
-    for index, (name, headers, rows) in enumerate(zip(CATEGORIES, HEADERS, tables)):
+    for index, (name, table) in enumerate(review["tables"].items()):
+        headers, rows = table["columns"], table["rows"]
         tabs.append(f'<button type="button" aria-pressed="{str(index == 0).lower()}">{name} {review["counts"][name]}</button>')
         head = "".join(f'<th scope="col">{col}</th>' for col in headers)
-        body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header, base)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
+        body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header, previews)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
         content = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>" if rows else f"<p>本批没有{name}。</p>"
         footer = f'共 {review["counts"][name]} 个{name}'
         if index == 0:
             outfits = [row for row in rows if row[2] != "无造型"]
-            footer += f' · {len(outfits)} 套服装 · {sum(not row[-1] for row in outfits)} 套暂无预览'
+            footer += f' · {len(outfits)} 套服装 · {sum(media_url(row[-1]) not in previews for row in outfits)} 套暂无预览'
         content += f'<footer>{footer}</footer>'
         panels.append(f'<div class="asset-panel" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
     with open_card(directory, "asset-review") as output:
@@ -124,7 +163,7 @@ def write_card(directory, review, tables, base):
             button=('<button type="button" class="btn btn-primary" disabled>确认生成资产</button>'
                     if review.get("review_id") else ""),
             project=review["project_id"], batch=escape(review["ai_auto_batch_key"], quote=True), review=review.get("review_id", "")))
-        return output.name
+    return card_delivery(output.name)
 
 
 def review_assets(fetch, project, expected_batch, session, directory, confirmed_id, preview=None, *, read_only=False):
@@ -170,9 +209,6 @@ def review_assets(fetch, project, expected_batch, session, directory, confirmed_
             images.append((name, '', '图片', url, '', '可查看'))
     if images:
         result['media_view'] = media_view(images, directory)
-    if directory:
-        result.update(card_delivery(write_card(directory, result, tables, session["base_url"])))
-    else:
-        result["tables"] = {name: {"columns": headers, "rows": rows}
-                            for name, headers, rows in zip(CATEGORIES, HEADERS, tables)}
+    result["tables"] = {name: {"columns": headers, "rows": rows}
+                        for name, headers, rows in zip(CATEGORIES, HEADERS, tables)}
     return result

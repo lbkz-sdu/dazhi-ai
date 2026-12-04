@@ -1,11 +1,11 @@
 {
   "name": "xiaozhi",
-  "version": "0.1.19",
-  "description": "使用小吱账号设计短剧分镜，选择模型并生成图片或视频。",
+  "version": "0.1.41",
+  "description": "搜索素材库，创建短剧项目和剧本，上传本地角色头像、角色造型图、道具图和场景图，单独获取图片上传凭证，批量生图，设计分镜、生成视频，智能剪辑成片并下载。",
   "skills": "./skills/",
   "interface": {
     "displayName": "小吱 AI",
-    "shortDescription": "短剧分镜、项目资产和图像视频生成",
+    "shortDescription": "本地图片上传、批量生图、素材库搜索、短剧分镜、视频与智能剪辑",
     "category": "Creativity"
   }
 }

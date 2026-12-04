@@ -32,6 +32,7 @@ picture.onerror = () => { statusText.textContent = '原图加载失败，请重�
 document.querySelector('table').addEventListener('click', event => {
     const link = event.target.closest('a');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!link.dataset.original && !link.hash) return;
     const original = new URL(link.dataset.original || decodeURIComponent(link.hash.slice(1)));
     if (!['http:', 'https:'].includes(original.protocol)) return;
     event.preventDefault();

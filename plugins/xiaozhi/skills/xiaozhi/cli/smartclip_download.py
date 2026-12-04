@@ -5,10 +5,10 @@ from pathlib import Path
 import shutil
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
-def save_file(url, target):
+def save_file(url, target, headers=None):
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("结果文件缺少有效的下载地址")
@@ -17,12 +17,13 @@ def save_file(url, target):
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
         temporary = Path(stream.name)
     try:
-        with urlopen(url, timeout=60) as response, temporary.open("wb") as stream:
+        with urlopen(Request(url, headers=headers or {}), timeout=60) as response, temporary.open("wb") as stream:
             shutil.copyfileobj(response, stream)
             length = response.headers.get("Content-Length")
             if not stream.tell() or (length is not None and stream.tell() != int(length)):
                 raise ValueError("下载文件不完整")
         os.link(temporary, target)
+        return response.headers
     finally:
         temporary.unlink(missing_ok=True)
 

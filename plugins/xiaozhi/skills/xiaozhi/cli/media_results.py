@@ -1,9 +1,9 @@
-"""Build browser-only previews for media returned by business commands."""
+"""Build chat and browser previews for media returned by business commands."""
 from html import escape
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from image_preview import attach_gallery, cell, html_image, media_url, preview_urls
+from image_preview import attach_gallery, cached_thumbnail, cell, chat_image, html_image, media_url, preview_urls
 
 IMAGE_FIELDS = {'image_url', 'face_media_url', 'preview_url', 'cover_url', 'video_cover_url',
                 'poster_url', 'poster_end_url', 'thumbnail_url', 'last_image_url'}
@@ -68,7 +68,7 @@ def media_view(items, directory=None):
     rows = []
     kinds = set()
     seen = set()
-    markdown = ['| 名称 | ID | 类型 | 状态 |', '|---|---|---|---|']
+    images = []
     for name, identifier, kind, url, thumbnail, status in items:
         identity = (name, identifier, kind, url)
         if identity in seen:
@@ -77,21 +77,84 @@ def media_view(items, directory=None):
         if url:
             kinds.add(kind)
         fields = [name, identifier, kind, status]
-        markdown.append('| ' + ' | '.join(cell(v) for v in fields) + ' |')
+        number, preview = '—', '—'
         if not url:
             visual = '暂无预览'
         elif kind == '视频':
             visual = f'<video controls playsinline preload="none" src="{escape(url, quote=True)}"></video>'
         else:
+            number = len(images) + 1
+            images.append({'image_number': number, 'id': identifier, 'name': name, 'url': url})
             urls = preview_urls(url, '', thumbnail=thumbnail)
             visual = html_image(name, dict(urls, preview_url=url), original=url)
-        rows.append((fields, visual))
+            preview = chat_image(name, urls, cached_thumbnail(identifier, url))
+        rows.append((number, fields, preview, visual))
     if not kinds:
         return None
     label = '查看' + ('图片和视频' if len(kinds) > 1 else next(iter(kinds))) + '详情'
-    view = {'markdown': '\n'.join(markdown)}
-    attach_gallery(view, label[2:], ['名称', 'ID', '类型', '状态', '预览'], rows, directory, label)
+    headers = ['名称', 'ID', '类型', '状态']
+    if images:
+        headers.insert(0, '图号')
+    gallery_headers = [*headers, '预览']
+    chat_headers = gallery_headers if images else headers
+    markdown = [chat_headers, ['---'] * len(chat_headers)]
+    gallery_rows = []
+    for number, fields, preview, visual in rows:
+        if images:
+            fields = [number, *fields]
+        gallery_rows.append((fields, visual))
+        values = [cell(v) for v in fields]
+        if images:
+            values.append(preview)
+        markdown.append(values)
+    view = {'markdown': '\n'.join('| ' + ' | '.join(row) + ' |' for row in markdown)}
+    if images:
+        view['images'] = images
+    attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label)
     return view
+
+
+def show_saved_images(result):
+    """Render the files already returned by the query's export. This step uses no network."""
+    paths = {f['image_number']: quote(f['local_path'], safe='/') for f in result['image_download']['files']
+             if f.get('image_number')}
+    view = result.get('media_view')
+    failed = {f['image_number'] for f in result['image_download']['errors'] if f.get('image_number')}
+    if not view or not (paths or failed):
+        return
+    data = result.get('data')
+    markdown = view['markdown']
+    if any(line.startswith('| 图号 |') for line in markdown.splitlines()):
+        # Our three table renderers put the image number first and the preview last.
+        # Split only at those boundaries: user-provided names can contain escaped pipes.
+        detail = '[查看图片详情](' + quote(view['path'], safe='/') + ')'
+        lines = markdown.splitlines()
+        for index, line in enumerate(lines):
+            if not line.startswith('| ') or not line.endswith(' |'):
+                continue
+            number = line[2:].partition(' | ')[0]
+            if not number.isascii() or not number.isdigit():
+                continue
+            path = paths.get(int(number))
+            if path or int(number) in failed:
+                fields = line[:-2].rpartition(' | ')[0]
+                preview = f'![图 {number}]({path})' if path else '本次图片获取失败'
+                lines[index] = f'{fields} | {preview} {detail} |'
+        updated = '\n'.join(lines)
+    elif isinstance(data, dict) and data.get('characters') is not None and data.get('card_markdown') == markdown:
+        rows = ['| 图号 | 角色 | 造型 | 预览 |', '| --- | --- | --- | --- |']
+        for role in data['characters']:
+            name = cell(role.get('name') or role.get('character_name') or role.get('character_id') or '')
+            for item in role['images']:
+                number = item.get('image_number')
+                preview = f'![图 {number}]({paths[number]})' if number in paths else '暂无本机图片'
+                rows.append(f"| {number or '—'} | {name} | {cell(item.get('label') or '')} | {preview} |")
+        updated = '\n'.join(rows) + '\n\n' + markdown
+    else:
+        return
+    view['markdown'] = updated
+    if isinstance(data, dict) and data.get('markdown') == markdown:
+        data['markdown'] = updated
 
 
 def add_media_view(result, group, action, directory=None):

@@ -1,0 +1,113 @@
+<style>
+.appearance-picker{font:15px/1.5 system-ui;color:#222;background:#fff;padding:1rem}
+.appearance-picker h2,.appearance-picker h3{margin:.2rem 0 .7rem}
+.appearance-picker .panels{display:grid;grid-template-columns:1fr 2fr;gap:1rem}
+.appearance-picker .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.5rem;align-content:start;max-height:55vh;overflow:auto;margin-top:.5rem}
+.appearance-picker button,.appearance-picker select,.appearance-picker input{font:inherit;max-width:100%}
+.appearance-picker .tile{text-align:left;background:#fafafa;color:#222;border:1px solid #ccc;border-radius:8px;padding:.4rem;cursor:pointer;overflow-wrap:anywhere}
+.appearance-picker img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain}
+.appearance-picker .tile[aria-pressed=true]{border:2px solid #873e74;background:#f9edf6}
+.appearance-picker footer{border-top:1px solid #ddd;margin-top:1rem;padding-top:1rem;display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.appearance-picker output{display:block;white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}
+@media(max-width:600px){.appearance-picker .panels{grid-template-columns:1fr}.appearance-picker .tiles{max-height:30vh}}
+</style>
+<section class="appearance-picker">
+  <h2></h2>
+  <div class="panels">
+    <div><h3>来源角色</h3><input type="search" placeholder="搜索角色名称或 ID" aria-label="搜索来源角色"><div class="tiles" data-roles></div></div>
+    <div><h3 data-heading>造型图片</h3><div class="tiles" data-images></div></div>
+  </div>
+  <footer>
+    <label>目标角色 <select><option value="">请选择</option></select></label>
+    <label>目标造型 <input data-label placeholder="选择或填写造型名"><datalist></datalist></label>
+    <button type="button" data-bind disabled>确认绑定</button>
+  </footer>
+  <p data-summary></p><output aria-live="polite"></output>
+</section>
+<script>
+(() => {
+  const root = document.currentScript.previousElementSibling;
+  const data = __CONFIG__;
+  const get = selector => root.querySelector(selector);
+  const roles = get('[data-roles]'), images = get('[data-images]'), target = get('select');
+  const label = get('[data-label]'), bind = get('[data-bind]'), status = get('output');
+  const search = get('[type=search]');
+  let source, selected, submitted = false;
+  get('h2').textContent = '项目 ' + data.project_id + ' · 角色造型选图';
+  for (const role of data.characters) {
+    if (role.project_id === data.project_id) target.add(new Option(role.name + ' #' + role.character_id, role.character_id));
+  }
+  function refresh() {
+    submitted = false;
+    status.textContent = '';
+    bind.disabled = !(selected && target.value && label.value.trim());
+    get('[data-summary]').textContent = selected ? '已选图 ' + selected.image_number + ' · ' + source.name + ' / ' + selected.label + ' · media_id ' + selected.media_id : '';
+  }
+  function tile(parent, name, url, active, click) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'tile';
+    button.setAttribute('aria-pressed', String(active));
+    if (url) {
+      const img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.src = url;
+      button.append(img);
+    }
+    button.append(document.createTextNode(name));
+    button.onclick = click; parent.append(button);
+  }
+  function showImages() {
+    images.replaceChildren();
+    get('[data-heading]').textContent = source ? source.name + ' · 造型图片' : '造型图片';
+    if (!source || !source.images.length) images.textContent = '暂无可选图片';
+    for (const item of source?.images || []) {
+      const number = item.image_number ? '图 ' + item.image_number + ' · ' : '';
+      tile(images, number + (item.label || '形象') + ' · media_id ' + item.media_id, item.thumbnail_url, item === selected, () => {
+        selected = item; showImages(); refresh();
+      });
+      images.lastChild.disabled = !item.selectable || !item.media_url;
+      if (images.lastChild.disabled) images.lastChild.append(' · 暂不可选');
+    }
+  }
+  function showRoles() {
+    roles.replaceChildren();
+    const term = search.value.trim().toLowerCase();
+    const matches = data.characters.filter(r => (r.name + ' #' + r.character_id).toLowerCase().includes(term));
+    if (!matches.includes(source)) { source = matches[0]; selected = null; refresh(); }
+    for (const role of matches) {
+      tile(roles, role.name + ' #' + role.character_id, role.cover, role === source, () => {
+        source = role; selected = null; showRoles(); refresh();
+      });
+    }
+    if (!matches.length) roles.textContent = '没有匹配的角色';
+    showImages();
+  }
+  const outfits = get('datalist');
+  outfits.id = 'outfits-' + Math.random().toString(36).slice(2);
+  label.setAttribute('list', outfits.id);
+  target.onchange = () => {
+    label.value = '';
+    outfits.replaceChildren();
+    const role = data.characters.find(r => String(r.character_id) === target.value);
+    const prefix = role?.name + '-';
+    const labels = (role?.images || []).map(i => i.label).filter(v => v.startsWith(prefix));
+    for (const value of new Set(labels)) outfits.append(new Option(value.slice(prefix.length)));
+    refresh();
+  };
+  label.oninput = refresh; search.oninput = showRoles;
+  bind.onclick = async () => {
+    if (bind.disabled || submitted) return;
+    const selection = {project_id:data.project_id, source_character_id:source.character_id, media_id:selected.media_id,
+      character_id:Number(target.value), label:label.value.trim()};
+    const prompt = '确认绑定角色造型图，请按以下参数执行 asset bind-appearance：' + JSON.stringify(selection);
+    submitted = true; bind.disabled = true;
+    try {
+      await window.openai.sendFollowUpMessage({prompt, title:'绑定选中的角色造型图'});
+      status.textContent = '绑定请求已发送，请在对话中查看执行结果。';
+    } catch {
+      status.textContent = '请将下面的绑定请求复制到小吱对话中：\n' + prompt;
+      submitted = false; bind.disabled = false;
+    }
+  };
+  showRoles();
+})();
+</script>

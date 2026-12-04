@@ -37,7 +37,6 @@ def login(base, username, password):
 
 def run():
     route = "/" + secrets.token_urlsafe(32)
-    configured = os.environ.get("LBKZ_AI_BASE_URL", "").strip()
     template = Template(Path(__file__).with_name("login.html").read_text(encoding="utf-8"))
     state = None
 
@@ -91,7 +90,7 @@ def run():
                 state = "已取消登录"
                 return self.page(state, finished=True)
             username = fields.get("username", [""])[0].strip()
-            ok, message = login(configured or DEFAULT_BASE_URL, username, fields.get("password", [""])[0])
+            ok, message = login(DEFAULT_BASE_URL, username, fields.get("password", [""])[0])
             if ok:
                 state = "登录成功"
             self.page(message, username, finished=ok)
