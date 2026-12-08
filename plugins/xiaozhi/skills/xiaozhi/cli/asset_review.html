@@ -47,6 +47,7 @@ $panels
 </section>
 <script>
 (() => {
+  $pager
   const root = document.getElementById('$root');
   const tabs = [...root.querySelectorAll('nav button')];
   const panels = [...root.querySelectorAll('.asset-panel')];
@@ -54,12 +55,19 @@ $panels
   const status = root.querySelector('[role=status]');
   let active = 0;
   const search = root.querySelector('input');
+  const pagers = panels.map(panel => {
+    const table = panel.querySelector('table');
+    return table && listPager(table);
+  });
   function filterRows() {
     const query = search.value.trim().toLowerCase();
+    const matches = [];
     for (const row of panels[active].querySelectorAll('tbody tr')) {
       const fields = [...row.cells].slice(0, active === 1 ? 3 : 1);
       row.hidden = !fields.some(cell => cell.textContent.toLowerCase().includes(query));
+      if (!row.hidden) matches.push(row);
     }
+    if (pagers[active]) pagers[active](matches, true);
   }
   search.oninput = filterRows;
   function show(index) {

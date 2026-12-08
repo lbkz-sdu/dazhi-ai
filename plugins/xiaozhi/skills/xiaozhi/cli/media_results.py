@@ -64,7 +64,7 @@ def collect_media(value, default_kind, domain='', parent=''):
                    media_url(value.get('thumbnail_url'), domain), status or '可查看')
 
 
-def media_view(items, directory=None):
+def media_view(items, directory=None, card=None):
     rows = []
     kinds = set()
     seen = set()
@@ -110,7 +110,7 @@ def media_view(items, directory=None):
     view = {'markdown': '\n'.join('| ' + ' | '.join(row) + ' |' for row in markdown)}
     if images:
         view['images'] = images
-    attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label)
+    attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label, card=card)
     return view
 
 
@@ -157,7 +157,7 @@ def show_saved_images(result):
         data['markdown'] = updated
 
 
-def add_media_view(result, group, action, directory=None):
+def add_media_view(result, group, action, directory=None, card=None):
     data = result.get('data')
     if group == 'smartclip' and action == 'download' and isinstance(data, dict):
         files = [Path(f) for f in data.get('files', []) if Path(f).suffix.lower() == '.mp4']
@@ -175,6 +175,56 @@ def add_media_view(result, group, action, directory=None):
             result['media_view'] = data['media_view']
             return
     kind = '视频' if group in ('smartclip', 'video') and action != 'shot-assets' else '图片'
-    preview = media_view(collect_media(data, kind), directory)
+    preview = media_view(collect_media(data, kind), directory, card=card)
     if preview:
         result['media_view'] = preview
+
+
+def paginate_chat_list(result):
+    """Page the rendered rows, including placeholders, after local previews are attached."""
+    view = result.get('media_view') or {}
+    original = view.get('markdown', '')
+    lines = original.splitlines()
+    header = next((i for i, line in enumerate(lines) if line.startswith('| 图号 |')), None)
+    if header is None:
+        return
+    start = header + 2
+    end = start
+    while end < len(lines) and lines[end].startswith('| '):
+        end += 1
+    rows = lines[start:end]
+    if len(rows) <= 5:
+        return
+    count = (len(rows) + 4) // 5
+    pages = []
+    gallery = Path(view['path']) if view.get('path') else None
+    for offset in range(0, len(rows), 5):
+        number = offset // 5 + 1
+        footer = f'第 {number} / {count} 页 · 共 {len(rows)} 条'
+        for caption, target in [('上一页', number - 1), ('下一页', number + 1)]:
+            if 1 <= target <= count:
+                if gallery and gallery.name.startswith('image-list-'):
+                    footer += f' · [{caption}]({quote(str(gallery), safe="/")}#page={target})'
+                else:
+                    footer += f' · 回复「{caption}」'
+        pages.append('\n'.join([*lines[:start], *rows[offset:offset + 5], '', footer, *lines[end:]]))
+    view.update(markdown=pages[0], markdown_pages=pages)
+    data = result.get('data')
+    if isinstance(data, dict) and data.get('markdown') == original:
+        data['markdown'] = pages[0]
+
+
+def attach_chat_card(result, card):
+    """Render the same gallery rows with the previews downloaded by this query."""
+    from card_delivery import card_delivery, open_card
+    from asset_review import local_previews
+    from image_preview import gallery_fragment
+
+    files = [f for f in result.get('image_download', {}).get('files', []) if f.get('image_number')]
+    images = [dict(image_number=f['image_number'], url=f['image_number']) for f in files]
+    previews = {number: preview[0] for number, preview in local_previews(images, files).items()}
+    with open_card(card['directory'], 'image-list-card') as output:
+        output.write(gallery_fragment(card['title'], card['headers'], card['rows'], previews))
+    delivery = card_delivery(output.name)
+    result['media_view']['card_markdown'] = delivery['card_markdown']
+    result['media_view']['browser_path'] = delivery['browser_path']

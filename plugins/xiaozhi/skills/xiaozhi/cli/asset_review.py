@@ -153,11 +153,12 @@ def write_card(directory, review, files):
         if index == 0:
             outfits = [row for row in rows if row[2] != "无造型"]
             footer += f' · {len(outfits)} 套服装 · {sum(media_url(row[-1]) not in previews for row in outfits)} 套暂无预览'
-        content += f'<footer>{footer}</footer>'
+        content = f'<footer>{footer}</footer>' + content
         panels.append(f'<div class="asset-panel" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
     with open_card(directory, "asset-review") as output:
         template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
         output.write(Template(template).substitute(
+            pager=Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8"),
             root=Path(output.name).stem, tabs="".join(tabs), panels="".join(panels),
             css=Path(__file__).with_name("picker_actions.css").read_text(encoding="utf-8"),
             button=('<button type="button" class="btn btn-primary" disabled>确认生成资产</button>'

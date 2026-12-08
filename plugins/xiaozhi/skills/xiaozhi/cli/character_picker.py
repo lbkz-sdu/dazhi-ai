@@ -26,7 +26,7 @@ def character_images(params, fetch, directory=None):
     directory = directory or Path.home() / '.local/share/lbkz-ai/image-previews'
     template = Path(__file__).with_name('character_picker.html').read_text(encoding='utf-8')
     with open_card(directory, 'character-picker') as card:
-        card.write(template.replace('__CONFIG__', config))
+        card.write(template.replace('__PAGER__', Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8')).replace('__CONFIG__', config))
     data.update(card_delivery(card.name))
     data['markdown'] = data['card_markdown']
     return {'code': 200, 'message': 'ok', 'data': data}

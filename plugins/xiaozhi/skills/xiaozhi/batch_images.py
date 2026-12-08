@@ -1,7 +1,6 @@
 """List project drafts, prepare one confirmed scope, then submit one image per selected asset or character appearance."""
 import argparse
 from collections import Counter
-import fcntl
 import hashlib
 import json
 import os
@@ -203,6 +202,8 @@ def submit(args, plan, path):
 
 
 def main():
+    if sys.platform == "win32":
+        raise ValueError("请在 WSL 中运行小吱批量任务。")
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     listing = sub.add_parser("list")
@@ -242,14 +243,15 @@ def main():
             response[field] = batch
         return response
     path = directory / str(args.batch)
+    import fcntl
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         plan = json.loads(path.read_text(encoding="utf-8"))
+        if plan["owner"] != owner:
+            raise ValueError("登录会话已变更，请重新核对项目和未提交清单")
         if args.action == "status":
             return {"project_id": plan["project"], "selection": plan.get("selection", []),
                     "items": plan["items"], "results": plan.get("results", {})}
-        if plan["owner"] != owner:
-            raise ValueError("登录会话已变更，请重新核对项目和未提交清单")
         if args.action == "settings":
             return prepare(args, plan, path)
         return submit(args, plan, path)

@@ -5,7 +5,9 @@ from pathlib import Path
 import shutil
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from http_transport import build_opener
 
 
 def save_file(url, target, headers=None):
@@ -17,7 +19,7 @@ def save_file(url, target, headers=None):
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
         temporary = Path(stream.name)
     try:
-        with urlopen(Request(url, headers=headers or {}), timeout=60) as response, temporary.open("wb") as stream:
+        with build_opener().open(Request(url, headers=headers or {}), timeout=60) as response, temporary.open("wb") as stream:
             shutil.copyfileobj(response, stream)
             length = response.headers.get("Content-Length")
             if not stream.tell() or (length is not None and stream.tell() != int(length)):

@@ -62,7 +62,7 @@ def library_rows(asset, title, base, local_images):
         yield from images.values() or [(label, None, None, '暂无预览')]
 
 
-def image_list(params, fetch, base, directory=None, local_images=None):
+def image_list(params, fetch, base, directory=None, local_images=None, asset_name=None, card=None):
     kind = params['library_type']
     subject, title = {1: ('character', '角色'), 2: ('scene', '场景'), 3: ('prop', '道具')}[kind]
     if kind == 1:
@@ -72,6 +72,9 @@ def image_list(params, fetch, base, directory=None, local_images=None):
         assets = list(character_details(fetch, query))
     else:
         assets = list(pages(fetch, 'asset image-list', params, subject + 'List', subject + 'Count'))
+    if asset_name is not None:
+        key = 'name' if kind == 1 else subject + '_name'
+        assets = [asset for asset in assets if asset.get(key) == asset_name]
     # Templates retain the names of planned outfits even before a preview exists.
     outfits = {}
     if kind == 1 and assets:
@@ -107,11 +110,11 @@ def image_list(params, fetch, base, directory=None, local_images=None):
             lines.append('| ' + ' | '.join([*values, preview]) + ' |')
     data = {
         'project_id': params['project_id'], 'library_type': kind, 'count': len(assets), 'previews': previews_by_asset,
-        'markdown': '\n'.join(lines) if assets else '项目中暂无' + title + '。'}
+        'markdown': '\n'.join(lines) if assets else (f'没有匹配的{title}。' if asset_name else '项目中暂无' + title + '。')}
     total_images = sum(len(group['images']) for group in previews_by_asset)
     unit = {1: '位', 2: '个', 3: '件'}[kind]
     data['markdown'] = f"### {title} · {len(assets)} {unit} · {total_images} 张图\n\n" + data['markdown']
-    attach_gallery(data, f'项目 {params["project_id"]} · {title}图片详情', headers, card_rows, directory,
+    attach_gallery(data, f'项目 {params["project_id"]} · {asset_name or title}图片详情', headers, card_rows, directory,
                    f'查看全部 {total_images} 张{title}图片' if total_images else f'查看{title}清单',
-                   reference=f'项目{params["project_id"]}{title}图片列表')
+                   reference=f'项目{params["project_id"]}{title}图片列表', card=card)
     return {'code': 200, 'message': 'ok', 'data': data}

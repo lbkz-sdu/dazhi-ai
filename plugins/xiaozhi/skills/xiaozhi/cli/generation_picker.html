@@ -30,7 +30,7 @@ async function loadSizes(initial=''){
   refresh();
 }
 async function init(){config=await api('config');el('title').textContent=config.kind===1?'生成图片':'生成视频';el('project').textContent='项目 #'+config.project;el('target').textContent=config.target;
-  for(const [id,name] of Object.entries(config.models))model.add(new Option(name+' · #'+id,id));
+  for(const [id,name] of Object.entries(config.models))model.add(new Option(name,id));
   const d=config.defaults;if(d.aspect_ratio){ratio.value=d.aspect_ratio;if(!ratio.value){ratio.value='custom';el('customRatio').value=d.aspect_ratio}}
   if(d.model_id)model.value=String(d.model_id);if(model.value)await loadSizes(d.resolution);refresh()}
 model.onchange=()=>loadSizes();el('form').oninput=refresh;

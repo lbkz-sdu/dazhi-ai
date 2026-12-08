@@ -5,9 +5,31 @@
 .shot-review summary{cursor:pointer}
 .shot-review .gap{color:#aa6500}
 @media(prefers-color-scheme:dark){.shot-review .gap{color:#ffbd59}}
-.shot-review .asset-row{display:flex;align-items:start;gap:.8rem;margin-top:.7rem}
+.shot-review .asset-row{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:.8rem;margin-top:.7rem}
+.shot-review [aria-label="列表分页"]{grid-column:1/-1}
 .shot-review .asset-row b{min-width:2.4em}
 .shot-review .tiles{display:flex;flex-wrap:wrap;gap:.6rem}
 .shot-review figure{margin:0;max-width:14rem;border:1px solid #8885;border-radius:.45rem;padding:.4rem}
 .shot-review img{display:block;width:7rem;height:5rem;object-fit:contain}
 .shot-review figcaption{overflow-wrap:anywhere}
+.shot-review .shot-navigation,
+.shot-review .shot-jump-fields,
+.shot-review .shot-navigation label{
+  display:flex;
+  align-items:center;
+  gap:.4rem;
+  margin:0;
+  padding:0;
+}
+.shot-review .shot-navigation{flex-wrap:wrap;gap:.6rem 1rem}
+.shot-review .shot-navigation label{line-height:1.25;white-space:nowrap}
+.shot-review .shot-navigation :is(select,input,button){
+  box-sizing:border-box;
+  height:2rem;
+  margin:0;
+  padding-block:0;
+  font:inherit;
+}
+.shot-review .shot-navigation input{width:8em}
+.shot-review .shot-navigation select{max-width:16em}
+.shot-review [data-feedback]{user-select:text}

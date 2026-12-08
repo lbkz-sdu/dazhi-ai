@@ -12,8 +12,10 @@ from pathlib import Path
 from string import Template
 from urllib.parse import parse_qs
 
-DEFAULT_BASE_URL = "https://ai-api.haokanju.cn"
+DEFAULT_BASE_URL = "http://sit-api-test-v5.haokanju.cn/ai-open-cli"
 LOGIN_FAILURE = "请检查账户、密码是否正确"
+CERT_FAILURE = "无法验证登录服务证书，请返回 Codex 继续处理。"
+SERVICE_FAILURE = "登录服务请求失败，请返回 Codex 检查连接。"
 CLI = Path(__file__).resolve().parent / "bin" / "lbkz-ai"
 
 
@@ -30,13 +32,28 @@ def login(base, username, password):
         data = reply.get("data") if isinstance(reply, dict) else None
         if result.returncode == 0 and isinstance(data, dict) and data.get("logged_in") is True:
             return True, "登录成功，会话已保存。可以关闭此窗口。"
-        return False, LOGIN_FAILURE
+        if isinstance(reply, dict):
+            messages = {
+                "invalid_credentials": LOGIN_FAILURE,
+                "tls_verify_failed": CERT_FAILURE,
+                "session_write_failed": "账号验证通过，但会话文件保存失败。请返回 Codex 检查目录写入权限和磁盘空间。",
+                "ca_file_invalid": "无法加载配置的 CA 文件，请返回 Codex 检查证书文件。",
+                "service_unavailable": "登录服务暂不可用，请返回 Codex 检查服务状态。",
+            }
+            return False, messages.get(reply.get("error_type"), SERVICE_FAILURE)
+        return False, SERVICE_FAILURE
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False, LOGIN_FAILURE
+        return False, SERVICE_FAILURE
 
 
 def run():
+    if sys.platform == "win32":
+        print("请在 WSL 中安装并运行小吱插件。", flush=True)
+        return 1
     route = "/" + secrets.token_urlsafe(32)
+    release_file = CLI.parents[1] / "cli" / "release.json"
+    base = (json.loads(release_file.read_text(encoding="utf-8"))["base_url"] if release_file.is_file()
+            else os.environ.get("LBKZ_AI_BASE_URL", "").strip() or DEFAULT_BASE_URL)
     template = Template(Path(__file__).with_name("login.html").read_text(encoding="utf-8"))
     state = None
 
@@ -90,10 +107,12 @@ def run():
                 state = "已取消登录"
                 return self.page(state, finished=True)
             username = fields.get("username", [""])[0].strip()
-            ok, message = login(DEFAULT_BASE_URL, username, fields.get("password", [""])[0])
+            ok, message = login(base, username, fields.get("password", [""])[0])
             if ok:
                 state = "登录成功"
-            self.page(message, username, finished=ok)
+            elif message != LOGIN_FAILURE:
+                state = message
+            self.page(message, username, finished=state is not None)
 
     with HTTPServer(("127.0.0.1", 0), Form) as server:
         host = "127.0.0.1:%d" % server.server_port

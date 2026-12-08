@@ -1,5 +1,6 @@
 """Display authorized media in lists without navigating to an attachment."""
 import hashlib
+import secrets
 import re
 import subprocess
 import sys
@@ -121,21 +122,36 @@ def html_image(label, urls, original=None):
     return f'<a{source} href="{escape(urls["preview_url"], quote=True)}" target="_blank" rel="noopener noreferrer">{content}</a>'
 
 
-def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表"):
+def gallery_fragment(title, headers, rows, previews):
+    table_rows = []
+    for values, visual in rows:
+        cells = ''.join(f'<td>{escape(str(value))}</td>' for value in values)
+        number = values[0] if headers[0] == '图号' and isinstance(values[0], int) else None
+        if number in previews:
+            thumbnail = f'<img src="{previews[number]}" alt="图 {number}" loading="lazy">'
+            anchor, sep, _ = visual.partition('>')
+            visual = anchor + sep + thumbnail + '</a>' if anchor.startswith('<a ') else thumbnail
+        table_rows.append(f'<tr>{cells}<td>{visual}</td></tr>')
+    template = Template(Path(__file__).with_name('image_gallery.html').read_text(encoding='utf-8'))
+    return template.substitute(
+        root='gallery-' + secrets.token_hex(12), paginate='true' if title != '视频详情' else 'false',
+        title=escape(title), headers=''.join(f'<th scope="col">{escape(h)}</th>' for h in headers),
+        rows=''.join(table_rows), pager=Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8'))
+
+
+def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表", card=None):
     if not rows:
         return
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    table_rows = []
-    for values, visual in rows:
-        cells = ''.join(f'<td>{escape(str(value))}</td>' for value in values)
-        table_rows.append(f'<tr>{cells}<td>{visual}</td></tr>')
-    template = Template(Path(__file__).with_name('image_gallery.html').read_text(encoding='utf-8'))
-    page = template.substitute(title=escape(title), headers=''.join(f'<th scope="col">{escape(h)}</th>' for h in headers),
-                               rows=''.join(table_rows))
+    fragment = gallery_fragment(title, headers, rows, {})
+    if card is not None and len(rows) > 5 and headers[0] == '图号':
+        card.update(title=title, headers=headers, rows=rows, directory=directory)
     with tempfile.NamedTemporaryFile('w', dir=directory.resolve(), prefix='image-list-', suffix='.html',
                                      encoding='utf-8', delete=False) as gallery:
-        gallery.write(page)
+        gallery.write('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                      '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                      f'<title>{escape(title)}</title><body>{fragment}</body></html>')
     data['path'] = gallery.name
     path = quote(gallery.name, safe='/:~._-')
     has_image_links = DETAIL in data['markdown']
@@ -146,7 +162,7 @@ def attach_gallery(data, title, headers, rows, directory, link_label="查看图�
         data['markdown'] += f'\n\n[{reference}]: {path}'
 
 
-def search_previews(data, base, directory=None, local_images=None):
+def search_previews(data, base, directory=None, local_images=None, card=None):
     rows = data['list']
     card_rows = []
     numbers = count(1)
@@ -166,4 +182,4 @@ def search_previews(data, base, directory=None, local_images=None):
         values.append(preview)
         lines.append('| ' + ' | '.join(values) + ' |')
     data['markdown'] = '\n'.join(lines) if rows else '没有匹配项'
-    attach_gallery(data, '素材搜索 · 图片详情', headers, card_rows, directory)
+    attach_gallery(data, '素材搜索 · 图片详情', headers, card_rows, directory, card=card)

@@ -26,6 +26,7 @@
 </section>
 <script>
 (() => {
+  __PAGER__
   const root = document.currentScript.previousElementSibling;
   const data = __CONFIG__;
   const get = selector => root.querySelector(selector);
@@ -55,7 +56,9 @@
     button.append(document.createTextNode(name));
     button.onclick = click; parent.append(button);
   }
-  function showImages() {
+  const pageImages = listPager(images);
+  const pageRoles = listPager(roles);
+  function showImages(reset = false) {
     images.replaceChildren();
     get('[data-heading]').textContent = source ? source.name + ' · 造型图片' : '造型图片';
     if (!source || !source.images.length) images.textContent = '暂无可选图片';
@@ -67,19 +70,21 @@
       images.lastChild.disabled = !item.selectable || !item.media_url;
       if (images.lastChild.disabled) images.lastChild.append(' · 暂不可选');
     }
+    pageImages(images.children, reset);
   }
-  function showRoles() {
+  function showRoles(reset = false, resetImages = reset) {
     roles.replaceChildren();
     const term = search.value.trim().toLowerCase();
     const matches = data.characters.filter(r => (r.name + ' #' + r.character_id).toLowerCase().includes(term));
     if (!matches.includes(source)) { source = matches[0]; selected = null; refresh(); }
     for (const role of matches) {
       tile(roles, role.name + ' #' + role.character_id, role.cover, role === source, () => {
-        source = role; selected = null; showRoles(); refresh();
+        source = role; selected = null; showRoles(false, true); refresh();
       });
     }
     if (!matches.length) roles.textContent = '没有匹配的角色';
-    showImages();
+    pageRoles(roles.children, reset);
+    showImages(resetImages);
   }
   const outfits = get('datalist');
   outfits.id = 'outfits-' + Math.random().toString(36).slice(2);
@@ -93,7 +98,7 @@
     for (const value of new Set(labels)) outfits.append(new Option(value.slice(prefix.length)));
     refresh();
   };
-  label.oninput = refresh; search.oninput = showRoles;
+  label.oninput = refresh; search.oninput = () => showRoles(true);
   bind.onclick = async () => {
     if (bind.disabled || submitted) return;
     const selection = {project_id:data.project_id, source_character_id:source.character_id, media_id:selected.media_id,

@@ -1,9 +1,13 @@
 """Resolve the reference images belonging to each shot, and render an inline inventory."""
 import hashlib
 import json
+import re
+import sqlite3
 from html import escape
 from pathlib import Path
-from card_delivery import open_card
+from asset_review import local_previews
+from card_delivery import card_delivery, open_card
+from image_download import download_images
 from image_preview import media_url, preview_urls
 
 
@@ -41,24 +45,88 @@ def read_review(fetch, query, base):
     return data
 
 
-def selected_refs(review, review_id):
+def selected_video_inputs(review, review_id, prompt):
     shot = next((s for s in review["shots"] if s["review_id"] == review_id), None)
     if shot is None:
         raise ValueError("所选镜头或素材已变化，请重新展示本集参考图")
     if shot["note"] or shot["missing"]:
         raise ValueError("镜头 " + shot["name"] + " 待补充：" + "、".join(filter(None, [shot["note"], *shot["missing"]])))
-    return [{k: a[k] for k in ("library_type", "asset_id", "media_id")} for a in shot["assets"]]
+    # prepareVideoReferences writes these references first, in this exact order.
+    references = []
+    positions = {}
+    for number, asset in enumerate(shot["assets"], start=1):
+        references.append({key: asset[key] for key in ("library_type", "asset_id", "media_id")})
+        positions.setdefault(asset["name"], []).append(number)
+
+    def image_mention(match):
+        alias = match.group(1).strip()
+        numbers = positions.get(alias, [])
+        if len(numbers) != 1:
+            problem = "找不到对应图片" if not numbers else "对应多张图片"
+            raise ValueError(f"镜头 {shot['name']} 的参考标记 {{{{{alias}}}}} {problem}")
+        return f" 图片{numbers[0]}\u00a0"
+
+    if "{{" in prompt:
+        # The web editor renders draft line breaks as <br>, omitted by its text serializer.
+        if prompt == shot["prompt"]:
+            prompt = prompt.replace("\r", "").replace("\n", "")
+        prompt = re.sub(r"\{\{([^{}]*)\}\}", image_mention, prompt)
+    return references, prompt
 
 
-def write_card(directory, review):
-    parts = [f'<section class="shot-review"><h3>第 {review["episode_number"]} 集 · 分镜参考图</h3>']
-    for kind, label in KINDS.items():
-        names = dict.fromkeys(a["name"] for shot in review["shots"] for a in shot["assets"] if a["library_type"] == kind)
-        parts.append(f'<p><b>{label}</b>　{escape("、".join(names)) or "无引用"}</p>')
+def present_review(review, directory):
+    images = []
+    numbers = {}
+    for shot in review["shots"]:
+        for asset in shot["assets"]:
+            url = asset["image_url"] or asset["thumbnail_url"]
+            if not url:
+                continue
+            if url not in numbers:
+                numbers[url] = len(images) + 1
+                images.append({"url": url, "image_number": numbers[url], "media_id": asset["media_id"],
+                               "name": asset["name"]})
+            asset["image_number"] = numbers[url]
+
+    result = {"code": 200, "message": "分镜参考图清单", "data": review, "media_view": {"images": images}}
+    try:
+        download = download_images(result)["data"]
+    except (OSError, ValueError, sqlite3.Error) as error:
+        download = {"files": [], "errors": [{"message": str(error)}]}
+    result["image_download"] = download
+    paths = {item["image_number"]: item["local_path"] for item in download["files"]}
+    for shot in review["shots"]:
+        for asset in shot["assets"]:
+            asset["local_path"] = paths.get(asset.get("image_number"), "")
+    directory = directory or Path.home() / ".local/share/lbkz-ai/image-previews"
+    try:
+        previews = local_previews(images, download["files"])
+        delivery = card_delivery(write_card(directory, review, previews, numbers))
+        review.update(delivery)
+        result["media_view"].update(path=delivery["browser_path"], markdown=delivery["card_markdown"],
+                                    card_markdown=delivery["card_markdown"], browser_path=delivery["browser_path"])
+    except OSError as error:
+        result["preview_error"] = f"未能写入分镜参考图卡片：{error}"
+    return result
+
+
+def write_card(directory, review, previews, numbers):
+    parts = [f'<h3>第 {review["episode_number"]} 集 · 分镜参考图 · 共 {len(review["shots"])} 镜</h3>']
+    for url, (src, original) in previews.items():
+        parts.append(f'<template data-image="{numbers[url]}"><a href="{escape(original, quote=True)}" '
+                     f'target="_blank" rel="noopener noreferrer"><img src="{src}" loading="lazy" '
+                     'alt="查看本地参考图"></a></template>')
+    if review["shots"]:
+        parts.append('<form class="shot-navigation" data-shot-jump><label>选择分镜 <select data-shot-select></select></label>'
+                     '<span class="shot-jump-fields"><label>输入镜号 <input name="shot" placeholder="例如 1-1-1" '
+                     'autocomplete="off" required></label><button type="submit">跳转</button></span></form>'
+                     '<p role="status" data-feedback></p>')
+    parts.append('<div class="shots">')
     if not review["shots"]:
         parts.append("<p>本集尚无分镜，请先核对分镜构建进度。</p>")
-    for shot in review["shots"]:
-        parts.append(f'<article><h4>{escape(shot["name"])}</h4>')
+    for index, shot in enumerate(review["shots"]):
+        hidden = " hidden" if index else ""
+        parts.append(f'<article{hidden}><h4>{escape(shot["name"])}</h4>')
         if shot["prompt"]:
             parts.append(f'<details><summary>情节内容</summary><p>{escape(shot["prompt"])}</p></details>')
         if shot["note"]:
@@ -74,15 +142,22 @@ def write_card(directory, review):
                 parts.append('<span>本镜未引用</span>')
             for asset in assets:
                 name = escape(asset["name"])
+                url = asset["image_url"] or asset["thumbnail_url"]
+                visual = f'<span data-preview="{numbers[url]}"></span>' if url in previews else ""
                 if asset["missing"]:
-                    visual = f'<span class="gap">{escape(asset["missing"])}</span>'
-                else:
-                    visual = "有图"
+                    visual += f'<span class="gap">{escape(asset["missing"])}</span>'
+                elif not visual:
+                    visual = '<span class="gap">本机图片预览不可用</span>'
                 parts.append(f'<figure>{visual}<figcaption>{name}</figcaption></figure>')
             parts.append('</div></div>')
         parts.append('</article>')
-    parts.append('</section>')
+    parts.append('</div>')
     with open_card(directory, "shot-assets") as out:
         out.write("<style>" + Path(__file__).with_suffix(".css").read_text(encoding="utf-8") + "</style>")
-        out.write("".join(parts))
+        root = Path(out.name).stem
+        out.write(f'<section class="shot-review" id="{root}">' + "".join(parts) + "</section>")
+        pager = Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8")
+        script = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
+        out.write("<script>(() => {" + pager + f"const root = document.getElementById('{root}');" + script
+                  + "})();</script>")
         return out.name

@@ -1,5 +1,6 @@
 """Export image query results to local files without passing a CLI session to media hosts."""
 from contextlib import closing
+import fcntl
 import filecmp
 import hashlib
 from http.client import HTTPException
@@ -104,8 +105,10 @@ def resource_key(url):
 
 def cached_image(db, directory, url, key):
     # Only validators captured alongside these exact bytes can authorize a 304 cache hit.
-    with db:
-        db.execute('BEGIN IMMEDIATE')
+    lock_dir = directory / '.image-locks'
+    lock_dir.mkdir(exist_ok=True)
+    with (lock_dir / key).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         row = db.execute('SELECT filename, size, etag, modified FROM http_images WHERE key = ?', (key,)).fetchone()
         headers = {}
         if row and re.fullmatch(r'[0-9a-f]{64}\.(png|jpg|gif|webp|bmp|avif)', row[0]):
@@ -122,8 +125,11 @@ def cached_image(db, directory, url, key):
                 if error.code == 304 and headers:
                     return str(target)
                 raise
-        db.execute('INSERT OR REPLACE INTO http_images (key, filename, size, etag, modified) VALUES (?, ?, ?, ?, ?)',
-                   (key, target.name, target.stat().st_size, response.get('ETag'), response.get('Last-Modified')))
+        with db:
+            db.execute(
+                'INSERT OR REPLACE INTO http_images (key, filename, size, etag, modified) VALUES (?, ?, ?, ?, ?)',
+                (key, target.name, target.stat().st_size, response.get('ETag'), response.get('Last-Modified')),
+            )
         return str(target)
 
 
