@@ -1,0 +1,306 @@
+<style>
+__CARD_CSS__
+#__ROOT__ .topbar {position:sticky;top:0;z-index:1}
+#__ROOT__ footer {display:flex;align-items:center;flex-wrap:wrap;gap:10px;position:sticky;bottom:0;background:var(--glass);padding-block:4px}
+#__ROOT__ [aria-label="列表分页"] {margin:0;gap:8px}
+#__ROOT__ .tools {display:flex;gap:8px;margin-left:auto}
+#__ROOT__ .btn {padding:7px 15px}
+#__ROOT__ [data-save] {min-width:92px}
+#__ROOT__ .list-toolbar {display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:flex-start;align-items:center;margin:0 0 4px}
+#__ROOT__ .list-toolbar label {gap:10px}
+#__ROOT__ .list-toolbar select {width:auto;min-height:38px;max-width:240px;padding:7px 12px}
+#__ROOT__ .list-toolbar small {margin-left:auto}
+#__ROOT__ .editor {display:block;width:100%;min-height:clamp(180px,34cqw,280px);max-height:340px;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;background:var(--glass-edge);border:1px solid var(--line-strong);border-radius:8px;padding:10px 13px;line-height:1.85;user-select:text}
+#__ROOT__ .editor:hover {border-color:var(--accent)}
+#__ROOT__ .editor:focus {outline:2px solid var(--accent);outline-offset:2px}
+#__ROOT__ .editor[aria-invalid=true] {border-color:var(--danger)}
+#__ROOT__ .choices {
+  position:absolute;z-index:5;display:grid;grid-template-columns:36% minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);width:312px;height:280px;padding:0;overflow:hidden;
+  border:1px solid #424242;border-radius:8px;box-shadow:0 6px 16px #0007;
+  background:#202020;color:#f4f4f5;font-size:13px;line-height:20px;
+}
+#__ROOT__ .choices > div {overflow:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:thin}
+#__ROOT__ .choice-kinds {border-right:1px solid #363636}
+#__ROOT__ .choice-images {position:relative}
+#__ROOT__ .choices button {
+  display:flex;align-items:center;gap:8px;text-align:left;min-height:32px;width:100%;
+  border:0;border-radius:5px;padding:6px 8px;background:transparent;font-weight:400;
+}
+#__ROOT__ .choice-kinds button:enabled::after {
+  content:"";margin-left:auto;margin-right:2px;width:5px;height:5px;
+  border:solid #aaa;border-width:1px 1px 0 0;transform:rotate(45deg);
+}
+#__ROOT__ .choice-kinds button:disabled {color:#818181;opacity:1;cursor:default}
+#__ROOT__ .choice-kinds button[aria-pressed=true],#__ROOT__ .choice-images button[data-highlight] {background:#353535}
+#__ROOT__ .choice-images button {padding:4px 6px}
+#__ROOT__ .choice-images :is(img,.choice-placeholder) {
+  display:block;flex:none;width:28px;height:28px;object-fit:cover;background:#373737;border-radius:50%;
+}
+#__ROOT__ .choice-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#__ROOT__ .choices p {color:var(--muted);margin:6px}
+#__ROOT__ table {table-layout:fixed}
+#__ROOT__ th:first-child {width:90px}
+#__ROOT__ th.refs {width:34%}
+#__ROOT__ td {vertical-align:top;overflow-wrap:anywhere}
+#__ROOT__ .prompt {white-space:pre-wrap;user-select:text;line-height:1.75}
+#__ROOT__ textarea {display:block;resize:vertical;line-height:1.75;min-height:100px;max-height:340px}
+#__ROOT__ .warning {color:var(--warn);margin-top:5px}
+#__ROOT__ .images {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#__ROOT__ .images button {display:block;min-height:0;padding:0;border:0;background:none;width:100%;cursor:zoom-in}
+#__ROOT__ .images img {width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--glass-strong)}
+#__ROOT__ .images figcaption {font-size:12px;margin-top:4px;line-height:1.45}
+#__ROOT__ .images small {margin-right:6px;color:var(--muted)}
+#__ROOT__ dialog {margin:auto;max-width:95%;width:min(800px,95%);background:var(--glass);border:1px solid var(--line)}
+#__ROOT__ dialog::backdrop {background:rgba(0,0,0,.72)}
+#__ROOT__ dialog img {width:100%;object-fit:contain;max-height:70vh;display:block}
+#__ROOT__ dialog header {display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#__ROOT__ .panel {gap:12px}
+@container (max-width:730px) {
+  #__ROOT__ tbody tr {grid-template-columns:minmax(0,1fr);gap:10px}
+  #__ROOT__ tbody tr td:first-child {display:none}
+  #__ROOT__ tbody tr td::before {display:none}
+  #__ROOT__ .images {grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}
+  #__ROOT__ .images figure {max-width:170px}
+}
+@container (min-width:511px) and (max-width:730px) {
+  #__ROOT__ .context {width:auto;max-width:45%;padding-inline:0}
+}
+@container (max-width:510px) {
+  #__ROOT__ [aria-label="列表分页"] {width:100%}
+}
+@container (max-width:450px) {
+  #__ROOT__ .list-toolbar {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #__ROOT__ .list-toolbar label {display:grid;gap:4px}
+  #__ROOT__ .list-toolbar select {width:100%;padding-inline:6px}
+  #__ROOT__ .list-toolbar small {grid-column:1/-1;margin:0}
+  #__ROOT__ .topbar {gap:8px;padding:10px}
+  #__ROOT__ .btn {padding:5px 10px;font-size:13px}
+  #__ROOT__ .topbar h3 {white-space:nowrap}
+  #__ROOT__ .images {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+<section class="xz-card" lang="zh-CN" id="__ROOT__">
+  <div class="shell">
+    <header class="topbar">
+      <h3>分镜提示词</h3><span class="context"></span>
+    </header>
+    <div class="panel">
+      <div class="list-toolbar">
+        <label>集数<select data-episode aria-label="选择集数"></select></label>
+        <label>分镜<select data-shot aria-label="选择分镜"></select></label>
+        <small data-hint>输入 @ 选择参考图</small>
+      </div>
+      <table aria-label="本集分镜">
+        <thead><tr><th>镜号</th><th class="refs">参考图</th><th>分镜提示词</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p data-status role="status"></p>
+      <textarea data-fallback readonly rows="3" hidden aria-label="复制到对话"></textarea>
+      <footer>
+        <div class="tools">
+          <button class="btn" data-cancel type="button" title="取消本集所有未保存的修改" disabled>取消</button>
+          <button class="btn primary" data-save type="button" disabled>保存</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+  <dialog>
+    <header><b></b><button class="btn" type="button" aria-label="关闭大图">×</button></header>
+    <img alt="">
+  </dialog>
+  __PICTURES__
+</section>
+<script>
+__STUDIO__
+(() => {
+  const root=document.getElementById('__ROOT__');
+  const get=q=>root.querySelector(q);
+  const data=__DATA__;
+  const cancel=get('[data-cancel]'),save=get('[data-save]');
+  const status=get('[data-status]'),fallback=get('[data-fallback]');
+  get('.context').textContent=data.context;
+  const episode=get('[data-episode]'),shotSelect=get('[data-shot]');
+  const episodes=new Map(data.episodes.map(e=>[e.episode_number,e.title]));
+  if(!episodes.has(data.episode))episodes.set(data.episode,'');
+  for(const [number,title] of episodes){
+    const suffix=title&&!/^第\s*\d+\s*集$/.test(title)?' · '+title:'';
+    episode.add(new Option('第 '+number+' 集'+suffix,String(number),false,number===data.episode));
+  }
+  async function send(title,body,feedback){
+    const prompt=title+' '+JSON.stringify({review_id:data.review_id,...body});
+    fallback.hidden=true;
+    try{
+      await window.openai.sendFollowUpMessage({title,prompt});
+      status.textContent=feedback;
+      return true;
+    }catch{
+      status.textContent='请将下面的内容复制到小吱对话中。';
+      fallback.value=prompt;fallback.hidden=false;fallback.select();
+      return false;
+    }
+  }
+  episode.onchange=async()=>{
+    const number=Number(episode.value);
+    episode.value=String(data.episode);
+    if(number===data.episode||episode.disabled)return;
+    episode.disabled=true;
+    get('table').inert=true;
+    await send('查看分镜提示词',{episode_number:number},'已请求第 '+number+' 集，请在对话中查看新卡片。');
+    get('table').inert=false;
+    episode.disabled=false;
+  };
+  if(!data.shots.length){
+    shotSelect.disabled=true;
+    get('table').hidden=get('footer').hidden=get('[data-hint]').hidden=true;
+    status.textContent='本集暂无分镜。';
+    return;
+  }
+  const hasRefs=data.shots.some(s=>s.refs.length);
+  if(!hasRefs)get('th.refs').remove();
+  const pictures=get('template').content,dialog=get('dialog');
+  get('dialog button').onclick=()=>dialog.close();
+  function add(parent,tag,text,cls){
+    const el=document.createElement(tag);
+    if(text)el.textContent=text;
+    if(cls)el.className=cls;
+    parent.append(el);
+    return el;
+  }
+  function showRefs(row,refs){
+    const cell=add(row,'td');
+    if(!refs.length){cell.textContent='—';return}
+    const images=add(cell,'div','','images');
+    for(const ref of refs){
+      const fig=add(images,'figure');
+      const thumb=ref.thumb;
+      if(thumb){
+        const button=add(fig,'button');
+        button.type='button';
+        const img=add(button,'img');
+        img.src=thumb.src;img.alt=ref.name;img.loading='lazy';
+        button.onclick=()=>{
+          const large=pictures.querySelector('[data-large="'+ref.number+'"]');
+          get('dialog img').src=(large||thumb).src;
+          get('dialog img').alt=ref.name;
+          get('dialog b').textContent=ref.kind+' · '+ref.name;
+          dialog.showModal();
+        };
+      }else add(fig,'p',ref.missing||'暂无预览','warning');
+      const caption=add(fig,'figcaption');
+      add(caption,'small',ref.kind);
+      add(caption,'span',ref.name);
+    }
+  }
+  // Keep ambiguous names out of the menu. A unique binding in this shot takes priority.
+  const sameImage=(a,b)=>a.kind===b.kind&&String(a.key)===String(b.key);
+  const catalog=new Map();
+  for(const s of data.shots)for(const ref of s.refs){
+    ref.thumb=pictures.querySelector('[data-thumb="'+ref.number+'"]');
+    if(ref.missing||ref.kind==='上传')continue;
+    const old=catalog.get(ref.name);
+    if(old===undefined)catalog.set(ref.name,ref);
+    else if(old&&!sameImage(old,ref))catalog.set(ref.name,null);
+  }
+  function bindings(shot){
+    const result=new Map();
+    for(const ref of shot.refs)result.set(ref.name,result.has(ref.name)?null:ref);
+    for(const [name,ref] of catalog){
+      if(!result.has(name)&&ref&&!shot.refs.some(r=>sameImage(r,ref)))result.set(name,ref);
+    }
+    return result;
+  }
+  __MENTIONS__
+  const names=[...new Set(data.shots.flatMap(s=>s.refs.map(ref=>ref.name)))].filter(Boolean).sort((a,b)=>b.length-a.length);
+  const escaped=names.map(name=>name.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'));
+  const markers=new RegExp('\\{\\{[^{}\\n]+\\}\\}|@\\{([^{}\\n]+)\\}'+
+    (escaped.length?'|(?<![a-zA-Z0-9_.+-])@('+escaped.join('|')+')':''),'gu');
+  function canonical(text){
+    return text.replace(markers,(match,explicit,name)=>
+      match.startsWith('@')?'{{'+(explicit||name)+'}}':match);
+  }
+  __EDITOR__
+
+  const rows=data.shots.map(s=>{
+    shotSelect.add(new Option(s.name,String(s.id)));
+    const row=add(get('tbody'),'tr');
+    add(row,'td',s.name);
+    if(hasRefs)showRefs(row,s.refs);
+    const cell=add(row,'td');
+    const choices=bindings(s);
+    if(s.note){
+      add(cell,'p','','prompt').append(promptFragment(s.prompt||'暂无提示词',choices));
+      add(cell,'p',s.note,'warning');
+      return {row,shot:s};
+    }
+    const field=add(cell,'div','','editor');
+    const note=add(cell,'p','','warning');
+    field.id=root.id+'-prompt-'+s.id;
+    field.setAttribute('role','textbox');
+    field.setAttribute('aria-multiline','true');
+    field.setAttribute('aria-label',s.name+' 分镜提示词');
+    field.spellcheck=false;field.contentEditable='true';
+    const item={row,field,note,shot:s,choices};
+    bindEditor(item);
+    return item;
+  });
+  const editors=rows.filter(r=>r.field);
+  get('.tools').hidden=!editors.length;
+  let sending=false;
+  __PAGER__
+  const pager=listPager(get('table'),data.first+1,1,page=>{
+    shotSelect.selectedIndex=page-1;
+    get('[data-hint]').hidden=!rows[page-1].field;
+  });
+  get('footer').prepend(get('[aria-label="列表分页"]'));
+  pager(rows.map(r=>r.row));
+  shotSelect.onchange=()=>pager.goTo(shotSelect.selectedIndex+1);
+  const changed=()=>editors.filter(r=>r.value!==r.shot.prompt);
+  function update(){
+    fallback.hidden=true;
+    const dirty=changed();
+    const invalid=[];
+    let pending=false;
+    for(const {field,note,value,shot,choices,menu} of editors){
+      let error='';
+      if(value!==shot.prompt){
+        const rest=value.replace(token,'');
+        if(!value.trim())error='提示词不能为空';
+        else if(/\{\{|\}\}|<<|>>|\[\[|\]\]|(^|[^a-zA-Z0-9_.+-])@/u.test(rest))error='请用 @ 选择有效的参考图';
+        else for(const [,name] of value.matchAll(token)){
+          const ref=choices.get(name);
+          if(!ref||(ref.missing&&!shot.prompt.includes('{{'+name+'}}'))){
+            error='无法唯一匹配图片「'+name+'」，请用 @ 重新选择';
+            break;
+          }
+        }
+      }
+      if(error&&!menu.hidden){pending=true;error=''}
+      field.setAttribute('aria-invalid',String(!!error));
+      note.textContent=error;
+      if(error)invalid.push(shot.name);
+    }
+    status.textContent=invalid.length?'请检查 '+invalid.join('、')+' 的提示词。':'';
+    episode.disabled=sending||!!dirty.length;
+    episode.title=dirty.length?'先保存或取消当前集的修改':'';
+    cancel.disabled=sending||!dirty.length;
+    save.textContent=dirty.length?'保存（'+dirty.length+'）':'保存';
+    save.disabled=sending||pending||!dirty.length||!!invalid.length;
+  }
+  cancel.onclick=()=>{
+    for(const item of changed())item.reset();
+    update();
+  };
+  save.onclick=async()=>{
+    if(sending||save.disabled)return;
+    const changes=changed().map(({shot,value})=>({id:shot.id,revision:shot.revision,prompt:value}));
+    sending=true;
+    cancel.disabled=save.disabled=true;
+    for(const {field} of editors)field.inert=true;
+    const sent=await send('确认保存分镜提示词',{changes},'已发送修改，保存结果请看对话中返回的分镜卡。');
+    sending=false;
+    cancel.disabled=false;save.disabled=sent;
+    for(const {field} of editors)field.inert=false;
+  };
+})();
+</script>

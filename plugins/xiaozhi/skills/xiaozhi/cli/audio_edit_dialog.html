@@ -1,0 +1,163 @@
+<style>
+__CARD_CSS__
+.xz-audio fieldset { margin:0;padding:16px;border:1px solid var(--line-strong);border-radius:calc(var(--radius)*.7);background:var(--glass) }
+.xz-audio legend { font-weight:650;padding-inline:6px }
+.xz-audio textarea { resize:vertical }
+.xz-audio #rows { display:grid;gap:16px }
+.xz-audio .times { display:flex;align-items:end;flex-wrap:wrap;gap:12px 20px;margin-top:14px }
+.xz-audio .stepper { display:flex;align-items:stretch;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--glass-edge);margin-top:6px }
+.xz-audio .stepper button { background:transparent;width:44px;border:none;font-size:1.2em;border-radius:var(--radius) }
+.xz-audio .stepper button:enabled:hover { background:var(--accent-soft) }
+.xz-audio .stepper input { width:4em;text-align:center;appearance:textfield;border:0;border-radius:0;background:transparent;padding:0 }
+.xz-audio .stepper input::-webkit-inner-spin-button,.xz-audio .stepper input::-webkit-outer-spin-button { appearance:none;margin:0 }
+.xz-audio .remove { margin-left:auto }
+.xz-audio #add { margin-right:auto }
+.xz-audio .error:not(:empty) { margin-top:12px }
+</style>
+<section class="xz-card xz-audio" lang="zh-CN" id="__PICKER_ID__" aria-label="编辑音频">
+<div class="shell compact">
+<header class="topbar"><h2 id="heading">编辑音频</h2><span class="context" hidden></span></header>
+<form class="panel">
+<p id="source" role="status">正在读取源文件时长…</p>
+<main id="rows"></main>
+<footer class="actions"><button type="button" class="btn" id="add" disabled>添加编辑</button><button type="button" class="btn" id="cancel">取消</button><button type="button" class="btn primary btn-primary" id="confirm" disabled>确认</button></footer>
+</form></div>
+
+<template id="row">
+<fieldset><legend></legend>
+<label class="form-label">编辑内容<textarea class="form-control" rows="2" required placeholder="例如，把“昨天”替换成“今天”"></textarea></label>
+<div class="times"><button type="button" class="remove btn danger" data-confirm="确定删除这条编辑？">删除</button></div>
+<p class="error" role="alert"></p></fieldset>
+</template>
+<template id="time-control">
+<div class="time-control"><span class="form-label"></span><div class="stepper">
+<button type="button" data-step="-1">−</button><input type="number" min="1" step="1" inputmode="numeric" required>
+<button type="button" data-step="1">+</button></div></div>
+</template>
+</section>
+<script>
+__STUDIO__
+(() => {
+const root = document.getElementById("__PICKER_ID__");
+const config = __CONFIG__;
+const $ = selector => root.querySelector(selector);
+const rows = $('#rows');
+if (config.projectName) {
+  $('.context').textContent = config.projectName;
+  $('.context').hidden = false;
+}
+let maxSecond = 0, busy = false;
+function values(row) {
+  const [start, end] = row.querySelectorAll('input');
+  return {instruction:row.querySelector('textarea').value.trim(),
+          search_range:{start_time:start.valueAsNumber, end_time:end.valueAsNumber}};
+}
+function refresh() {
+  let valid = maxSecond > 0 && rows.children.length > 0;
+  Array.from(rows.children).forEach((row, i) => {
+    row.querySelector('legend').textContent = '编辑 ' + (i+1);
+    const item = values(row), span = item.search_range;
+    const inRange = Number.isInteger(span.start_time) && Number.isInteger(span.end_time)
+      && span.start_time >= 1 && span.start_time < span.end_time && span.end_time <= maxSecond;
+    const length = Array.from(item.instruction).length;
+    row.querySelector('.error').textContent = !inRange ? '请选择有效整秒，结束时间须晚于开始时间且在源文件时长内。' :
+      length > 200 ? '编辑内容最多 200 字。' : '';
+    for (const button of row.querySelectorAll('[data-step]')) {
+      const input = button.parentElement.querySelector('input');
+      const value = input.valueAsNumber;
+      button.disabled = busy || (button.dataset.step === '-1' ? value <= Number(input.min) : value >= Number(input.max));
+    }
+    row.querySelector('.remove').disabled = busy || rows.children.length === 1;
+    valid = valid && inRange && length > 0 && length <= 200;
+  });
+  $('#add').disabled = busy || maxSecond < 2 || rows.children.length >= 10;
+  $('#confirm').disabled = busy || !valid;
+  $('#cancel').disabled = busy;
+}
+function addRow(draft = {}) {
+  if (rows.children.length >= 10) return;
+  const row = $('#row').content.firstElementChild.cloneNode(true);
+  row.querySelector('textarea').value = draft.instruction ?? '';
+  function addTime(label, min, max, value) {
+    const control = $('#time-control').content.firstElementChild.cloneNode(true);
+    control.querySelector('.form-label').textContent = label + '（秒）';
+    const input = control.querySelector('input');
+    input.setAttribute('aria-label', label + '（秒）');
+    input.min = min;
+    input.max = max;
+    input.value = Math.max(min, Math.floor(value));
+    for (const button of control.querySelectorAll('button')) {
+      const step = Number(button.dataset.step);
+      button.setAttribute('aria-label', label + (step > 0 ? '加一秒' : '减一秒'));
+      button.onclick = () => {
+        const current = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : min;
+        input.value = Math.max(min, Math.min(max, Math.floor(current) + step));
+        refresh();
+      };
+    }
+    row.querySelector('.remove').before(control);
+  }
+  addTime('开始时间', 1, maxSecond - 1, draft.search_range?.start_time ?? 1);
+  addTime('结束时间', 2, maxSecond, draft.search_range?.end_time ?? maxSecond);
+  const remove = row.querySelector('.remove');
+  remove.onclick = () => {
+    if (!window.confirm(remove.dataset.confirm)) return;
+    row.remove();
+    refresh();
+    $('#add').focus();
+  };
+  rows.append(row);
+  refresh();
+  return row;
+}
+function load() {
+  maxSecond = Math.floor(config.duration);
+  $('#source').textContent = '素材 #' + config.source.media_id + ' · 实测时长 ' + config.duration + ' 秒 · 按完整源文件时长计费';
+  if (maxSecond < 2) {
+    $('#source').setAttribute('data-toast', '');
+    $('#source').textContent += '。时长不足 2 秒，无法选择两个不同的正整数时间。';
+    return;
+  }
+  (config.edits.length ? config.edits : [{}]).forEach(addRow);
+}
+async function finish(confirm) {
+  refresh();
+  if (busy || (confirm && $('#confirm').disabled)) return;
+  busy = true; refresh();
+  $('#source').setAttribute('data-toast', '');
+  if (!confirm) {
+    for (const row of rows.children) row.disabled = true;
+    $('#source').textContent = '已取消音频编辑。';
+    return;
+  }
+  try {
+    const selection = {picker_id:root.id, ...config.source, edits:Array.from(rows.children, values)};
+    if (!config.preview) {
+      await window.openai.sendFollowUpMessage({
+        prompt:'确认音频编辑 ' + JSON.stringify(selection), title:'将音频编辑内容发给小吱'
+      });
+    }
+    $('#confirm').dataset.confirmed = '';
+    $('#confirm').textContent = '已确认';
+    for (const row of rows.children) row.disabled = true;
+    $('#source').textContent += config.preview ? ' · 预览完成' : ' · 已确认，请在本对话查看结果。';
+  } catch (error) {
+    $('#source').textContent = '确认消息发送失败，请在对话内重新点击确认。';
+    busy = false; refresh();
+  }
+}
+$('#add').onclick = () => addRow()?.querySelector('textarea').focus();
+$('#confirm').onclick = () => finish(true);
+$('#cancel').onclick = () => finish(false);
+rows.oninput = refresh;
+rows.onchange = event => {
+  const input = event.target;
+  if (input.type === 'number' && Number.isFinite(input.valueAsNumber)) {
+    input.value = Math.max(Number(input.min), Math.floor(input.valueAsNumber));
+    refresh();
+  }
+};
+$('form').onsubmit = event => event.preventDefault();
+load();
+})();
+</script>

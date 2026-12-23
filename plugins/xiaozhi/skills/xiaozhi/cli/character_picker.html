@@ -1,30 +1,37 @@
 <style>
-.appearance-picker{font:15px/1.5 system-ui;color:#222;background:#fff;padding:1rem}
-.appearance-picker h2,.appearance-picker h3{margin:.2rem 0 .7rem}
-.appearance-picker .panels{display:grid;grid-template-columns:1fr 2fr;gap:1rem}
-.appearance-picker .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.5rem;align-content:start;max-height:55vh;overflow:auto;margin-top:.5rem}
-.appearance-picker button,.appearance-picker select,.appearance-picker input{font:inherit;max-width:100%}
-.appearance-picker .tile{text-align:left;background:#fafafa;color:#222;border:1px solid #ccc;border-radius:8px;padding:.4rem;cursor:pointer;overflow-wrap:anywhere}
-.appearance-picker img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain}
-.appearance-picker .tile[aria-pressed=true]{border:2px solid #873e74;background:#f9edf6}
-.appearance-picker footer{border-top:1px solid #ddd;margin-top:1rem;padding-top:1rem;display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
-.appearance-picker output{display:block;white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}
-@media(max-width:600px){.appearance-picker .panels{grid-template-columns:1fr}.appearance-picker .tiles{max-height:30vh}}
+__CARD_CSS__
+.appearance-picker .panels { display:grid;grid-template-columns:1fr 2fr;gap:20px }
+.appearance-picker .tiles { display:grid;gap:10px;padding:3px }
+.appearance-picker [data-images] { grid-template-columns:repeat(auto-fit,minmax(min(100%,12em),1fr)) }
+.appearance-picker button.tile { background:var(--glass-strong);text-align:left;white-space:normal;padding:10px;border-radius:calc(var(--radius)*.65);font-size:.92em }
+.appearance-picker button.tile[aria-current] { border-color:var(--accent);background:var(--accent-soft);box-shadow:none }
+.appearance-picker [data-images] .tile { flex-direction:column;align-items:start }
+.appearance-picker img { width:56px;height:52px;object-fit:contain;border-radius:calc(var(--radius)*.35) }
+.appearance-picker [data-images] img { width:100%;height:134px }
+.appearance-picker footer.actions { align-items:end;gap:16px }
+.appearance-picker footer label { flex:1 1 14em }
+@container (max-width:730px) {
+  .appearance-picker .panels { grid-template-columns:1fr }
+  .appearance-picker [data-roles] { grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr)) }
+}
 </style>
-<section class="appearance-picker">
-  <h2></h2>
+<section class="appearance-picker xz-card" lang="zh-CN">
+  <div class="shell"><header class="topbar"><h2></h2><label><input type="search" aria-label="搜索角色" placeholder="搜索角色名或 ID"></label></header>
+  <div class="panel">
   <div class="panels">
-    <div><h3>来源角色</h3><input type="search" placeholder="搜索角色名称或 ID" aria-label="搜索来源角色"><div class="tiles" data-roles></div></div>
-    <div><h3 data-heading>造型图片</h3><div class="tiles" data-images></div></div>
+    <div><h3 class="list-heading">来源角色</h3><div class="tiles" data-roles></div></div>
+    <div><h3 class="list-heading" data-heading>造型图片</h3><div class="tiles" data-images></div></div>
   </div>
-  <footer>
+  <footer class="actions">
     <label>目标角色 <select><option value="">请选择</option></select></label>
     <label>目标造型 <input data-label placeholder="选择或填写造型名"><datalist></datalist></label>
-    <button type="button" data-bind disabled>确认绑定</button>
+    <button type="button" class="btn primary" data-bind disabled>确认绑定</button>
   </footer>
   <p data-summary></p><output aria-live="polite"></output>
+  </div></div>
 </section>
 <script>
+__STUDIO__
 (() => {
   __PAGER__
   const root = document.currentScript.previousElementSibling;
@@ -34,27 +41,31 @@
   const label = get('[data-label]'), bind = get('[data-bind]'), status = get('output');
   const search = get('[type=search]');
   let source, selected, submitted = false;
-  get('h2').textContent = '项目 ' + data.project_id + ' · 角色造型选图';
+  get('h2').textContent = data.project_name + ' · 角色造型选图';
   for (const role of data.characters) {
     if (role.project_id === data.project_id) target.add(new Option(role.name + ' #' + role.character_id, role.character_id));
   }
   function refresh() {
     submitted = false;
+    delete bind.dataset.confirmed;
     status.textContent = '';
     bind.disabled = !(selected && target.value && label.value.trim());
     get('[data-summary]').textContent = selected ? '已选图 ' + selected.image_number + ' · ' + source.name + ' / ' + selected.label + ' · media_id ' + selected.media_id : '';
   }
   function tile(parent, name, url, active, click) {
     const button = document.createElement('button');
-    button.type = 'button'; button.className = 'tile';
-    button.setAttribute('aria-pressed', String(active));
+    button.type = 'button'; button.className = 'tile list-row';
+    if (active) button.setAttribute('aria-current','step');
     if (url) {
       const img = document.createElement('img');
       img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.src = url;
       button.append(img);
     }
     button.append(document.createTextNode(name));
-    button.onclick = click; parent.append(button);
+    button.onclick = () => {
+      click();
+      parent.querySelector('[aria-current]')?.focus({preventScroll:true});
+    }; parent.append(button);
   }
   const pageImages = listPager(images);
   const pageRoles = listPager(roles);
@@ -101,12 +112,13 @@
   label.oninput = refresh; search.oninput = () => showRoles(true);
   bind.onclick = async () => {
     if (bind.disabled || submitted) return;
-    const selection = {project_id:data.project_id, source_character_id:source.character_id, media_id:selected.media_id,
+    const selection = {source_character_id:source.character_id, media_id:selected.media_id,
       character_id:Number(target.value), label:label.value.trim()};
-    const prompt = '确认绑定角色造型图，请按以下参数执行 asset bind-appearance：' + JSON.stringify(selection);
+    const prompt = '确认绑定角色造型图（' + data.picker_id + '，' + data.project_name + '），沿用本卡项目执行 asset bind-appearance：' + JSON.stringify(selection);
     submitted = true; bind.disabled = true;
     try {
       await window.openai.sendFollowUpMessage({prompt, title:'绑定选中的角色造型图'});
+      if (submitted) bind.dataset.confirmed = '';
       status.textContent = '绑定请求已发送，请在对话中查看执行结果。';
     } catch {
       status.textContent = '请将下面的绑定请求复制到小吱对话中：\n' + prompt;

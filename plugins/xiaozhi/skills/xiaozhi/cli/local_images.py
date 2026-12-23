@@ -50,8 +50,8 @@ def reference_files(bindings, prompt):
     files = {}
     for binding in bindings:
         alias, separator, filename = binding.partition('=')
-        if not separator or not re.fullmatch(r'[\w-]+', alias) or not filename:
-            raise ValueError('参考图格式为 别名=文件路径，别名可用文字、数字、下划线或短横线')
+        if not separator or not re.fullmatch(r'[\w.-]+', alias) or not filename:
+            raise ValueError('参考图格式为 别名=文件路径，别名可用文字、数字、下划线、点或短横线')
         if alias in files:
             raise ValueError(f'参考图别名重复：@{alias}')
         path = Path(filename).expanduser().resolve()
@@ -61,27 +61,44 @@ def reference_files(bindings, prompt):
             image_mime(stream.read(16))
         files[alias] = str(path)
 
-    positions = {alias: i for i, alias in enumerate(files, 1)}
+    return files, reference_prompt(list(files), prompt, require_all=True)
+
+
+def reference_prompt(aliases, prompt, require_all=False):
+    """Number mentions by upload order, including references already written as 图片N."""
+    positions = {alias: i for i, alias in enumerate(aliases, 1)}
+    if len(positions) != len(aliases):
+        raise ValueError('参考图别名重复')
     used = set()
+    names = '|'.join(map(re.escape, sorted(aliases, key=len, reverse=True)))
+    unknown_mention = r'|[\w{-]*' if require_all else ''
+    mentions = (r'\{\{(?P<placeholder>[^{}]*)\}\}|'
+                rf'@(?:\{{(?P<braced>[^{{}}]+)\}}|(?P<alias>{names})(?![a-zA-Z0-9_-]){unknown_mention})|'
+                r'图片(?P<number>[0-9]+)|\{\{|\}\}')
 
     def mention(match):
-        alias = match.group('braced') or match.group('alias')
-        if not alias:
-            raise ValueError(f'无法识别参考图引用：{match.group()}')
-        if alias not in files:
-            raise ValueError(f'参考图未指定：@{alias}')
-        used.add(alias)
-        return f'图片{positions[alias]}'
+        if match.group('number'):
+            number = int(match.group('number'))
+        else:
+            alias = (match.group('placeholder') or match.group('braced') or match.group('alias') or '').strip()
+            if alias not in positions:
+                raise ValueError(f'无法绑定参考图：{match.group()}')
+            number = positions[alias]
+        if not 1 <= number <= len(aliases):
+            raise ValueError(f'参考图编号超出范围：图片{number}')
+        used.add(number)
+        # Keep a mention distinct from the following text, including literal digits.
+        end = match.end()
+        separator = ' ' if end < len(prompt) and prompt[end].isalnum() else ''
+        return f'图片{number}' + separator
 
-    # Longest declared alias wins. Chinese prose can follow a mention without a space.
-    names = '|'.join(map(re.escape, sorted(files, key=len, reverse=True)))
-    mentions = rf'@(?:\{{(?P<braced>[^{{}}]+)\}}|(?P<alias>{names})(?![a-zA-Z0-9_-])|[\w{{-]*)'
     resolved = re.sub(mentions, mention, prompt)
-    if not used and len(files) == 1:
-        resolved = '参考图片1，' + prompt
-    elif used != set(files):
-        raise ValueError('提示词缺少参考图引用：' + '、'.join('@' + alias for alias in files if alias not in used))
-    return files, resolved
+    if not used and len(aliases) == 1:
+        return '图片1 ' + resolved
+    if require_all and len(used) != len(aliases):
+        missing = [alias for alias, number in positions.items() if number not in used]
+        raise ValueError('提示词缺少参考图引用：' + '、'.join('@' + alias for alias in missing))
+    return resolved
 
 
 def put_image(path, project, call, opener, credentials_only=False):

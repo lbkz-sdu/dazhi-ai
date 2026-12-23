@@ -3,12 +3,12 @@ import json
 from itertools import count
 from pathlib import Path
 
-from card_delivery import card_delivery, open_card
+from card_delivery import card_script, card_css, card_delivery, open_card
 from image_preview import media_url
 from project_images import character_details
 
 
-def character_images(params, fetch, directory=None):
+def character_images(params, fetch, directory=None, *, project_name="当前项目"):
     project = params['project_id']
     characters = []
     numbers = count(1)
@@ -21,12 +21,14 @@ def character_images(params, fetch, directory=None):
         portrait = next((i for i in row['images'] if i['label'] in ('头像', '主视觉')), {})
         row['cover'] = portrait.get('thumbnail_url') or media_url(row.get('cover'), domain)
         characters.append(row)
-    data = {'project_id': project, 'characters': characters}
-    config = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
+    data = {'project_id': project, 'project_name': project_name, 'characters': characters}
     directory = directory or Path.home() / '.local/share/lbkz-ai/image-previews'
     template = Path(__file__).with_name('character_picker.html').read_text(encoding='utf-8')
+    pager = Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8')
     with open_card(directory, 'character-picker') as card:
-        card.write(template.replace('__PAGER__', Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8')).replace('__CONFIG__', config))
+        data['picker_id'] = Path(card.name).stem
+        config = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
+        card.write(template.replace("__CARD_CSS__", card_css()).replace("__STUDIO__", card_script()).replace('__PAGER__', pager).replace('__CONFIG__', config))
     data.update(card_delivery(card.name))
     data['markdown'] = data['card_markdown']
     return {'code': 200, 'message': 'ok', 'data': data}

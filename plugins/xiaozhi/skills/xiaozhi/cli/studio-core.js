@@ -1,0 +1,89 @@
+// Inline, card-scoped subset of Studio. The host may mount several independent cards.
+((root) => {
+  const icons = {
+    角色:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
+    场景:'M3 19 9 7l4 7 3-5 5 10H3ZM18 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+    道具:'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5',
+  };
+  function icon(key) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const path = document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d',icons[key]);
+    svg.append(path);
+    return svg;
+  }
+  const header = root.querySelector('.topbar,.login-card header');
+  if (header) {
+    const brand = document.createElement('span');
+    brand.className = 'brand';
+    const mark = document.createElement('span');
+    mark.className = 'brand-mark';
+    mark.setAttribute('aria-hidden','true');
+    mark.textContent = '小';
+    const title = document.createElement('span');
+    title.className = 'brand-title';
+    title.textContent = '小吱工作室';
+    brand.append(mark, title);
+    header.prepend(brand);
+  }
+  for (const item of root.querySelectorAll('nav button,.list-heading')) {
+    const key = item.textContent.trim().slice(0,2);
+    if (Object.hasOwn(icons,key)) item.prepend(icon(key));
+  }
+  for (const table of root.querySelectorAll('table')) {
+    const labels = Array.from(table.tHead.rows[0].cells, cell => cell.textContent);
+    for (const body of table.tBodies) {
+      for (const row of body.rows) {
+        // The second and later costume rows omit the shared character and face cells.
+        const start = row.cells[0]?.colSpan > 1 ? 0 : labels.length - row.cells.length;
+        for (const cell of row.cells) cell.dataset.field = labels[start + cell.cellIndex];
+      }
+    }
+  }
+  if (window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches) {
+    let frame, pointer;
+    root.addEventListener('pointermove', event => {
+      pointer = event;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const surface = pointer.target.closest('.panel,.metric,.sidebar,.topbar,.login-card,dialog');
+        if (!surface) return;
+        const box = surface.getBoundingClientRect();
+        surface.style.setProperty('--mx', (pointer.clientX - box.left) + 'px');
+        surface.style.setProperty('--my', (pointer.clientY - box.top) + 'px');
+      });
+    }, {passive:true});
+  }
+  // Keep selectable confirmation text and field errors in place after the toast fades.
+  const stack = document.createElement('div');
+  stack.className = 'toast-stack';
+  stack.setAttribute('aria-hidden','true');
+  root.prepend(stack);
+  let timer, current;
+  function notify(node) {
+    if (!node.textContent || node.hidden) {
+      if (node === current) stack.replaceChildren();
+      return;
+    }
+    current = node;
+    const alert = document.createElement('div');
+    alert.className = 'alert' + (node.matches('.error,[role=alert]') ? ' error' : '');
+    alert.textContent = node.textContent;
+    stack.replaceChildren(alert);
+    clearTimeout(timer);
+    timer = setTimeout(() => stack.replaceChildren(),6000);
+  }
+  const changes = new MutationObserver(records => {
+    for (const {target} of records) {
+      if (target.matches('p[aria-live],output[aria-live],[role=alert],#msg,[data-feedback],[data-toast],[data-size-hint]')) {
+        notify(target);
+      }
+    }
+  });
+  changes.observe(root,{childList:true,subtree:true});
+  const initial = root.querySelector('.status');
+  if (initial) notify(initial);
+})(document.currentScript.previousElementSibling);

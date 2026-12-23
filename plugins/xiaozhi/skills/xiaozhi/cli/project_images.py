@@ -1,4 +1,5 @@
 """Build chat tables from the formal project image libraries."""
+from html import escape
 from itertools import count
 
 from image_preview import attach_gallery, cell, html_image, list_preview
@@ -30,25 +31,39 @@ def media_preview(media, asset, label, identifier, base, local_images):
     return img, preview
 
 
-def character_rows(role, outfits, base, local_images):
+def character_rows(role, drafts, base, local_images):
+    prefix = role['name'] + '-'
+    planned = {'头像': ''}
+    for draft in drafts:
+        planned['头像'] = (draft.get('face_prompt') or '').strip() or planned['头像']
+        for outfit in draft['appearances']:
+            label = outfit.get('label') or '第{}套'.format(outfit.get('outfit_number') or outfit['outfit_id'])
+            planned[label.removeprefix(prefix)] = (outfit.get('image_prompt') or '').strip()
+
     labels = set()
     for media in role['images']:
-        label = (media.get('label') or '角色图').removeprefix(role['name'] + '-')
+        label = (media.get('label') or '角色图').removeprefix(prefix)
         label = '头像' if label == '主视觉' else label
         labels.add(label)
         identifier = media.get('media_id')
         img, preview = media_preview(media, role, label, identifier, base, local_images)
-        yield label, identifier, img, preview
-    planned = ['头像']
-    for outfit in outfits:
-        planned.append(outfit.get('label') or '第{}套'.format(outfit.get('outfit_number') or outfit['outfit_id']))
-    for label in planned:
+        prompt = (media.get('prompt') or '').strip()
+        if not prompt and planned.get(label):
+            prompt = '草稿提示词：' + planned[label]
+        yield label, prompt or '暂无提示词', img, preview
+    for label, prompt in planned.items():
         if label not in labels:
-            yield label, None, None, '暂无预览（角色详情中无图片）'
-            labels.add(label)
+            yield label, prompt or '暂无提示词', None, '暂无预览（角色详情中无图片）'
 
 
-def library_rows(asset, title, base, local_images):
+def library_rows(asset, title, drafts, base, local_images):
+    prompts = {(d.get('image_prompt') or '').strip() for d in drafts}
+    prompts.discard('')
+    fallback = '暂无提示词'
+    if len(prompts) == 1:
+        fallback = '草稿提示词：' + prompts.pop()
+    elif (asset.get('prompt') or '').strip():
+        fallback = '资产提示词：' + asset['prompt'].strip()
     groups = {}
     for media in asset.get('media_list') or []:
         label = str(media.get('ai_media_second_type') or title + '图')
@@ -57,12 +72,15 @@ def library_rows(asset, title, base, local_images):
             identifier = media.get('media_id') or media.get('id')
             img, preview = media_preview(media, asset, label, identifier, base, local_images)
             if img:
-                images.setdefault(img['preview_url'], (label, identifier, img, preview))
+                prompt = (media.get('prompt') or '').strip() or fallback
+                images.setdefault(img['preview_url'], (label, prompt, img, preview))
+    if not groups:
+        yield title, fallback, None, '暂无预览'
     for label, images in groups.items():
-        yield from images.values() or [(label, None, None, '暂无预览')]
+        yield from images.values() or [(label, fallback, None, '暂无预览')]
 
 
-def image_list(params, fetch, base, directory=None, local_images=None, asset_name=None, card=None):
+def image_list(params, fetch, base, directory=None, local_images=None, asset_name=None, card=None, *, project_name="当前项目"):
     kind = params['library_type']
     subject, title = {1: ('character', '角色'), 2: ('scene', '场景'), 3: ('prop', '道具')}[kind]
     if kind == 1:
@@ -75,46 +93,50 @@ def image_list(params, fetch, base, directory=None, local_images=None, asset_nam
     if asset_name is not None:
         key = 'name' if kind == 1 else subject + '_name'
         assets = [asset for asset in assets if asset.get(key) == asset_name]
-    # Templates retain the names of planned outfits even before a preview exists.
-    outfits = {}
-    if kind == 1 and assets:
-        query = {'project_id': params['project_id'], 'asset_type': 1}
-        for draft in pages(fetch, 'script asset-list', query, 'list', 'total'):
-            outfits.setdefault(str(draft['asset_id']), []).extend(draft['appearances'])
+    drafts = {}
+    if assets:
+        query = {'project_id': params['project_id'], 'library_type': kind}
+        if kind == 2:
+            # The scene endpoint returns the complete tree; total counts leaves, not pages.
+            tree = fetch('asset draft-list', query)['list']
+            draft_rows = (leaf for location in tree for area in location['children'] for leaf in area['children'])
+        else:
+            draft_rows = pages(fetch, 'asset draft-list', query, 'list', 'total')
+        for draft in draft_rows:
+            drafts.setdefault(str(draft['asset_id']), []).append(draft)
 
     numbers = count(1)
-    headers = ['图号', title + '序号', title, '类别或造型', 'media_id', '预览']
+    headers = ['图号', title, '类别或造型' if kind == 1 else '类别', '提示词', '预览']
     lines = ['| ' + ' | '.join(headers) + ' |', '| ' + ' | '.join(['---'] * len(headers)) + ' |']
     previews_by_asset = []
     card_rows = []
-    for asset_number, asset in enumerate(assets, 1):
+    for asset in assets:
         if kind == 1:
             asset_id, name = asset['character_id'], asset['name']
-            rows = character_rows(asset, outfits.get(str(asset_id), []), base, local_images)
+            rows = character_rows(asset, drafts.get(str(asset_id), []), base, local_images)
         else:
             asset_id = asset['id']
             name = asset.get(subject + '_name') or f'{title} #{asset_id}'
-            rows = library_rows(asset, title, base, local_images)
+            rows = library_rows(asset, title, drafts.get(str(asset_id), []), base, local_images)
         images = []
         previews_by_asset.append({'asset_id': asset_id, 'images': images})
-        for label, identifier, img, preview in list(rows) or [(title, None, None, '暂无预览')]:
+        for label, prompt, img, preview in rows:
             number, visual = '—', preview
-            identifier = identifier or '—'
             if img:
                 number = img['image_number'] = next(numbers)
                 images.append(img)
                 visual = html_image(label, img)
-            fields = [number, asset_number, name, label, identifier]
+            fields = [number, name, label, prompt]
             card_rows.append((fields, visual))
             values = [cell(v) for v in fields]
             lines.append('| ' + ' | '.join([*values, preview]) + ' |')
     data = {
-        'project_id': params['project_id'], 'library_type': kind, 'count': len(assets), 'previews': previews_by_asset,
+        'project_id': params['project_id'], 'project_name': project_name, 'library_type': kind, 'count': len(assets), 'previews': previews_by_asset,
         'markdown': '\n'.join(lines) if assets else (f'没有匹配的{title}。' if asset_name else '项目中暂无' + title + '。')}
     total_images = sum(len(group['images']) for group in previews_by_asset)
     unit = {1: '位', 2: '个', 3: '件'}[kind]
-    data['markdown'] = f"### {title} · {len(assets)} {unit} · {total_images} 张图\n\n" + data['markdown']
-    attach_gallery(data, f'项目 {params["project_id"]} · {asset_name or title}图片详情', headers, card_rows, directory,
+    data['markdown'] = f"### {escape(cell(project_name))} · {title} · {len(assets)} {unit} · {total_images} 张图\n\n" + data['markdown']
+    attach_gallery(data, f'{project_name} · {asset_name or title}图片详情', headers, card_rows, directory,
                    f'查看全部 {total_images} 张{title}图片' if total_images else f'查看{title}清单',
-                   reference=f'项目{params["project_id"]}{title}图片列表', card=card)
+                   reference=f'本次{title}图片列表', card=card, page_size=3)
     return {'code': 200, 'message': 'ok', 'data': data}

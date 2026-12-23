@@ -6,11 +6,31 @@ import os
 import re
 import secrets
 import tempfile
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
 
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+
+
+def card_css():
+    return Path(__file__).with_name("chat_card.css").read_text(encoding="utf-8")
+
+
+def card_script():
+    return Path(__file__).with_name("studio-core.js").read_text(encoding="utf-8")
+
+
+def list_text(text):
+    full = f'<p class="prompt">{escape(text)}</p>'
+    preview = " ".join(text.split())
+    if len(preview) > 56 or len(text.splitlines()) > 4:
+        excerpt = preview[:56].rstrip() + ("…" if len(preview) > 56 else "")
+        full = (f'<details class="prompt-detail"><summary><span class="excerpt">{escape(excerpt)}</span>'
+                '<span class="expand">展开全文</span><span class="collapse">收起全文</span></summary>'
+                + full + '</details>')
+    return full
 
 
 def open_card(directory, prefix):
@@ -33,7 +53,7 @@ def publish(path, content):
         Path(stream.name).unlink(missing_ok=True)
 
 
-def card_delivery(path):
+def card_delivery(path, inline_only=False):
     path = Path(path).resolve()
     if path.suffix != '.html':
         raise ValueError("请选择该聊天的 HTML 卡片")
@@ -43,14 +63,15 @@ def card_delivery(path):
         digest = hashlib.sha256(fragment).hexdigest()[:24]
         path = path.with_name(f"card-replay-{digest}.html")
         publish(path, fragment)
+    reference = 'visualize' + json.dumps({"path": str(path)}, ensure_ascii=False) + ''
+    if inline_only:
+        return {"path": str(path), "card_markdown": reference}
     browser = path.with_name(path.stem + '-browser.html')
     page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>小吱 · 聊天卡片</title><style>body{font:16px/1.5 system-ui;max-width:64rem;'
-            'margin:2rem auto;padding:0 1rem}select,input,button{font:inherit}'
-            'select{max-width:100%}p[role=status]{overflow-wrap:anywhere;user-select:text}</style><body>')
+            '<title>小吱 · 聊天卡片</title><body class="xz-page">')
     publish(browser, page.encode('utf-8') + fragment + b'</body></html>')
-    reference = 'visualize' + json.dumps({"path": str(path)}, ensure_ascii=False) + ''
+
     link = '[在浏览器打开同一张卡片](' + quote(str(browser), safe='/:~-._') + ')'
     return {"path": str(path), "browser_path": str(browser), "card_markdown": reference + "\n\n" + link}
 

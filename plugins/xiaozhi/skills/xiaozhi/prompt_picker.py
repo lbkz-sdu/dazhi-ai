@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -44,24 +45,26 @@ def options(project_id, action, label, selected=None):
     return ''.join(rows)
 
 
-def build(project_id, mode, directory, asset_skill_id=None, skill_id=None):
+def build(project_id, mode, directory, asset_skill_id=None, skill_id=None, *, project_name=None):
     asset = options(project_id, "asset-prompts", "拆资产格式-样本提示词", asset_skill_id)
+    if project_name is None:
+        client = runpy.run_path(str(HERE / "bin/lbkz-ai"))
+        project_name = client["project_display_name"](project_id)
     storyboard = ""
     if mode == 2:
         rows = options(project_id, "storyboard-prompts", "拆分镜格式-样本提示词", skill_id)
-        storyboard = ('<label class="form-label">拆分镜格式-样本提示词'
+        storyboard = ('<label class="form-label">分镜拆解模板'
                       '<select class="form-select" name="skill_id" required>'
                        + rows + '</select></label>')
     template = Template((HERE / "prompt_picker.html").read_text(encoding="utf-8"))
-    css = (HERE / "cli" / "picker_actions.css").read_text(encoding="utf-8")
     directory = directory.resolve()
     sys.path.insert(0, str(HERE / "cli"))
-    from card_delivery import card_delivery, open_card
+    from card_delivery import card_script, card_css, card_delivery, open_card
     with open_card(directory, "script-prompts") as output:
         path = Path(output.name)
-        output.write(template.substitute(picker=path.stem, project=project_id, mode=mode,
-                                         asset=asset, storyboard=storyboard, action_css=css))
-    return {**card_delivery(path), "picker_id": path.stem, "project_id": project_id, "gen_mode": mode,
+        output.write(template.substitute(picker=path.stem, project=html.escape(project_name), mode=mode,
+                                         asset=asset, storyboard=storyboard, css=card_css(), studio=card_script()))
+    return {**card_delivery(path), "picker_id": path.stem, "project_id": project_id, "project_name": project_name, "gen_mode": mode,
             "submitted": False}
 
 

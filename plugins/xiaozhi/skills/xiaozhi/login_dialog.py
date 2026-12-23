@@ -47,6 +47,9 @@ def login(base, username, password):
 
 
 def run():
+    sys.path.insert(0, str(CLI.parents[1] / "cli"))
+    from card_delivery import card_css, card_script
+
     if sys.platform == "win32":
         print("请在 WSL 中安装并运行小吱插件。", flush=True)
         return 1
@@ -74,7 +77,7 @@ def run():
                 state="finished" if finished else "",
                 message=html.escape(message),
                 username=html.escape(username),
-                nonce=nonce,
+                nonce=nonce, css=card_css(), studio=card_script(),
             ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

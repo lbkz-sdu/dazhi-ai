@@ -1,22 +1,28 @@
 <style>
-$action_css
+$css
 </style>
-<section id="$picker" aria-labelledby="$picker-title">
-  <h3 id="$picker-title">剧本设置 · 项目 #$project</h3>
+<section class="xz-card" lang="zh-CN" id="$picker" aria-labelledby="$picker-title">
+<div class="shell compact">
+  <header class="topbar"><h3 id="$picker-title">剧本设置</h3><span class="context">$project</span></header>
+  <div class="panel">
   <div class="viz-controls">
-    <label class="form-label">拆资产格式-样本提示词
+    <label class="form-label">资产拆解模板
       <select class="form-select" name="asset_skill_id" required>
         $asset
       </select>
     </label>
     $storyboard
   </div>
-  <div class="xiaozhi-picker-actions"><button class="btn btn-primary" type="button" disabled>确认选择</button></div>
+  <div class="xiaozhi-picker-actions"><button class="btn primary btn-primary" type="button" disabled>确认选择</button></div>
   <p role="status" aria-live="polite"></p>
+  </div>
+</div>
 </section>
 <script>
+$studio
 (() => {
   const root = document.getElementById('$picker');
+  const project = root.querySelector('.context').textContent;
   const fields = Array.from(root.querySelectorAll('select'));
   const button = root.querySelector('button');
   const status = root.querySelector('[role=status]');
@@ -31,7 +37,7 @@ $action_css
     const keep = other ? '，保留 ' + other.name + '=' + other.value : '';
     const kind = field.name === 'asset_skill_id' ? '拆资产' : '拆分镜';
     const prompt = '小吱，打开本地文件选择器，上传' + kind + '样本提示词 ZIP（' + root.id
-      + '），project_id=$project，gen_mode=$mode' + keep + '。上传后返回选择卡让我确认。';
+      + '），项目「' + project + '」，gen_mode=$mode' + keep + '。上传后返回选择卡让我确认。';
     fields.forEach(item => item.disabled = true);
     try {
       await window.openai.sendFollowUpMessage({ prompt, title: '本地上传' + kind + '模板' });
@@ -45,11 +51,12 @@ $action_css
   button.addEventListener('click', async () => {
     if (button.disabled) return;
     const values = fields.map(field => field.name + '=' + field.value);
-    const prompt = '小吱剧本提示词已选择（' + root.id + '）：project_id=$project，gen_mode=$mode，' + values.join('，');
+    const prompt = '小吱剧本提示词已选择（' + root.id + '）：项目「' + project + '」，gen_mode=$mode，' + values.join('，');
     button.disabled = true;
     fields.forEach(field => field.disabled = true);
     try {
       await window.openai.sendFollowUpMessage({ prompt, title: '确认本项目的提示词选择' });
+      button.dataset.confirmed = '';
       status.textContent = '选择已发送。';
     } catch {
       fields.forEach(field => field.disabled = false);

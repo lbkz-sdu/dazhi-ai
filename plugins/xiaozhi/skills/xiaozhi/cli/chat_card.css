@@ -1,0 +1,272 @@
+/* 小吱工作室 · dark glass surfaces, pink navigation and pink-to-cyan actions */
+@property --glow {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.xz-card {
+  color-scheme: dark;
+  --canvas: #0b0b0d;
+  --ink: #fff;
+  --ink-soft: #d4d4d8;
+  --muted: #aaaab5;
+  --faint: #9595a1;
+  --line: #36363b;
+  --line-strong: #48484f;
+  --accent: #ff60ac;
+  --accent-soft: rgba(236, 72, 153, .13);
+  --gradient: linear-gradient(110deg, #b31b65, #7743a2 45%, #006979);
+  --good: #4cdda7;
+  --warn: #fac774;
+  --danger: #ff8993;
+  --glass: #19191c;
+  --glass-strong: #262629;
+  --glass-edge: #27272b;
+  --blur: blur(20px) saturate(130%);
+  --shadow: 0 4px 14px rgba(0,0,0,.18);
+  --shadow-lift: 0 8px 24px rgba(0,0,0,.32);
+  --radius: 14px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  font:
+    15px/1.55 -apple-system,
+    "SF Pro Text",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
+}
+
+/* Cards also run side by side inside chat. Keep the canvas and resets local. */
+body.xz-page { margin:0; }
+.xz-card {
+  position:relative;
+  isolation:isolate;
+  container-type:inline-size;
+  width:100%;
+  padding:clamp(12px, 3vw, 32px);
+  color:var(--ink);
+  -webkit-text-fill-color:currentColor;
+  background:var(--canvas);
+  border-radius:var(--radius);
+  overflow:clip;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+.xz-page > .xz-card { min-height:100dvh; border-radius:0; display:grid; align-content:safe center; grid-template-columns:minmax(0,1fr); }
+.xz-card, .xz-card * { box-sizing:border-box; min-width:0; }
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog) {
+  position:relative;
+  isolation:isolate;
+  border:1px solid var(--line);
+  background:var(--glass);
+  -webkit-backdrop-filter:var(--blur);
+  backdrop-filter:var(--blur);
+  box-shadow:var(--shadow);
+  --glow:0;
+}
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog):hover { --glow:1 }
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog)::before,
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog)::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  border-radius:inherit;
+  opacity:var(--glow);
+  transition:opacity .3s var(--ease);
+  background:radial-gradient(260px circle at var(--mx,50%) var(--my,-260px),var(--accent-soft),transparent);
+}
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog)::before {
+  padding:1px;
+  -webkit-mask:linear-gradient(black 0 0) content-box,linear-gradient(black 0 0);
+  mask-composite:exclude;
+}
+.xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog)::after {
+  z-index:-1;
+  background:radial-gradient(320px circle at var(--mx,50%) var(--my,-320px),rgba(255,255,255,.045),transparent);
+}
+.xz-card .btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:8px 18px;
+  border-radius:calc(var(--radius)*.6);
+  border:1px solid var(--line-strong);
+  background:var(--glass-strong);
+  font-size:.95em;
+  font-weight:600;
+  white-space:nowrap;
+  transition:filter .2s,transform .2s var(--ease),border-color .2s;
+}
+.xz-card .btn:enabled:hover { filter:brightness(1.16);border-color:var(--muted) }
+.xz-card .btn:enabled:active { transform:scale(.98) }
+.xz-card .btn.primary { background:var(--gradient);color:var(--ink);border:0;font-weight:700 }
+.xz-card .btn.danger { color:var(--danger) }
+.xz-card .pill {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 11px;
+  border-radius:99px;
+  font-size:.92em;
+  font-weight:650;
+  white-space:nowrap;
+  background:var(--glass-edge);
+  color:var(--ink-soft);
+}
+.xz-card .pill.running { background:var(--gradient);color:var(--ink) }
+.xz-card .pill:is(.draft,.ready,.failed)::before {
+  content:"";
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--status-color);
+  flex:none;
+}
+.xz-card .pill.ready { --status-color:var(--good);color:var(--status-color) }
+.xz-card .pill.draft { --status-color:var(--warn);color:var(--status-color) }
+.xz-card .pill.failed { --status-color:var(--danger);color:var(--status-color) }
+.xz-card [hidden], .xz-card :is(p,output,.xiaozhi-picker-actions):empty { display:none !important }
+.xz-card :is(h1,h2,h3,h4,p,form,figure) { margin:0 }
+.xz-card svg { width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none }
+.xz-card :is(button,input,textarea,select) { font:inherit;max-width:100%;min-height:44px;color:inherit }
+.xz-card :focus-visible { outline:2px solid var(--accent);outline-offset:2px }
+.xz-card :is(summary,button:enabled) { cursor:pointer }
+.xz-card button:disabled { opacity:.52;cursor:not-allowed }
+.xz-card button[data-confirmed] { opacity:.7;cursor:default }
+.xz-card .btn { min-width:44px;min-height:44px }
+.xz-card .btn.primary { padding-inline:24px }
+.xz-card .shell { max-width:1136px;margin:auto;width:100%;display:grid;gap:16px }
+.xz-card .compact { max-width:780px }
+.xz-card .topbar,.xz-card .list-toolbar,.xz-card .actions,.xz-card .xiaozhi-picker-actions,
+.xz-card [aria-label="列表分页"] { display:flex;align-items:center;gap:10px;flex-wrap:wrap }
+.xz-card .topbar { padding:10px 18px 10px 12px;border-radius:var(--radius);gap:12px }
+.xz-card .brand { display:flex;align-items:center;gap:9px;white-space:nowrap;font-weight:700;letter-spacing:-.02em }
+.xz-card .brand-mark { width:36px;height:36px;display:grid;place-items:center;background:#ec4899;color:var(--ink);font-size:1.32em;border-radius:calc(var(--radius)/2);box-shadow:var(--shadow) }
+.xz-card .brand-title { font-size:1.2em;background:linear-gradient(105deg,#d3acdb,#9454ff);background-clip:text;color:transparent }
+.xz-card input::placeholder,.xz-card textarea::placeholder { color:var(--faint);opacity:1 }
+.xz-card option { background:var(--glass-strong);color:var(--ink) }
+.xz-card .topbar :is(h1,h2,h3) { font-size:1.2em;letter-spacing:-.02em;line-height:1.35;border-left:1px solid var(--line-strong);padding-left:14px;flex:1 }
+.xz-card :is(.context,small,.meta,[role=status],output,[aria-label="列表分页"]) { font-size:.9em;color:var(--ink-soft) }
+.xz-card .context { max-width:55%;white-space:pre-wrap }
+.xz-card .panel,.xz-card .metric,.xz-card .sidebar,.xz-card dialog { border-radius:var(--radius);padding:clamp(16px,3cqw,28px) }
+.xz-card .panel { display:grid;gap:20px;align-content:start;grid-template-columns:minmax(0,1fr) }
+.xz-card .actions,.xz-card .xiaozhi-picker-actions { border-top:1px solid var(--line);padding-top:18px;justify-content:flex-end }
+.xz-card label,.xz-card .form-label { display:grid;gap:7px;color:var(--ink-soft);font-size:.95em;font-weight:600 }
+.xz-card :is(input,select,textarea) { width:100%;border-radius:calc(var(--radius)*.54);background:var(--glass-edge);border:1px solid var(--line-strong);padding:10px 13px;font-weight:400;color:var(--ink) }
+.xz-card :is(input,select,textarea):enabled:hover { border-color:var(--accent) }
+.xz-card select { cursor:pointer;text-overflow:ellipsis }
+.xz-card :is(select,input):disabled { opacity:.65 }
+.xz-card :is(.viz-controls,.generation-fields,.row) { display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16em),1fr)) }
+.xz-card .generation-fields { grid-template-columns:2fr 1fr 1fr }
+.xz-card .generation-fields.video { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.xz-card .video .model-field { grid-column:1/-1 }
+.xz-card .generation-fields input { margin-top:8px }
+.xz-card :is([data-references],#target,p[data-summary],output) { padding:14px 16px;background:var(--glass-strong);border-radius:calc(var(--radius)*.6);white-space:pre-wrap;user-select:text }
+.xz-card .list-toolbar { justify-content:space-between;margin-bottom:16px }
+.xz-card .list-toolbar h3 { font-size:1.15em }
+.xz-card .list-toolbar label { display:flex;align-items:center;max-width:100%;white-space:nowrap }
+.xz-card .list-toolbar input { border-radius:calc(var(--radius)*.6);width:15em;padding-inline:16px }
+.xz-card .sidebar { display:flex;align-items:center;gap:8px;padding:7px;width:fit-content;max-width:100%;flex-wrap:wrap }
+.xz-card .sidebar button,.xz-card .tile { background:transparent;border:1px solid transparent;padding:8px 16px;border-radius:var(--radius);display:flex;align-items:center;gap:9px }
+.xz-card :is(.sidebar button,.tile):enabled:hover { background:var(--glass-edge) }
+.xz-card :is(.sidebar button,.tile)[aria-current] { background:var(--accent-soft);color:var(--accent);font-weight:650 }
+.xz-card [aria-current] svg, .xz-card .list-heading svg { color:var(--accent) }
+.xz-card .list-heading { display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:1em }
+.xz-card dialog { color:var(--ink) }
+
+/* Chat fragments can run in quirks mode, where tables reset to the host text color. */
+.xz-card table { color:var(--ink);width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);background:var(--glass);border-radius:calc(var(--radius)*.7);overflow:hidden;font-size:13px }
+.xz-card :is(th,td) { padding:14px clamp(8px,1.3cqw,16px);text-align:left;vertical-align:middle;line-height:1.65;border-bottom:1px solid var(--line) }
+.xz-card thead th { background:var(--glass-strong) }
+.xz-card thead th, .xz-card tbody :is(th,td)::before { color:var(--ink);font-weight:600;font-size:14px }
+.xz-card tbody :is(th,td) { color:var(--ink);font-size:inherit }
+.xz-card tbody :is(.pill,.meta,small,.prompt-detail .expand,.prompt-detail .collapse,a) { color:var(--ink);font-size:inherit }
+.xz-card tbody:last-child tr:last-child > * { border-bottom:0 }
+.xz-card tbody tr:hover { background:var(--glass-strong) }
+.xz-card :is(td,figure) img { display:block;width:100%;max-height:148px;object-fit:contain;border-radius:calc(var(--radius)*.46) }
+.xz-card :is(td,figure) a { color:var(--accent);display:grid;align-items:center;min-height:44px }
+.xz-card :is(td,figure) a:hover img { box-shadow:var(--shadow-lift) }
+.xz-card .prompt { white-space:pre-wrap }
+/* Inline flex introduces phantom newlines into Chromium's editable caret offsets. */
+.xz-card .mention {
+  display:inline-block;vertical-align:middle;max-width:100%;
+  margin:1px 2px;padding:1px 5px 1px 3px;border:1px solid #59448d;border-radius:4px;
+  background:#39256a;color:#f5f2ff;line-height:18px;font-size:12px;white-space:nowrap;
+}
+.xz-card .mention > img { display:inline-block;vertical-align:middle;width:16px;height:16px;object-fit:cover;border-radius:50%;margin-right:4px }
+.xz-card .mention > span { display:inline-block;vertical-align:middle;max-width:min(10em,38cqw);overflow:hidden;text-overflow:ellipsis }
+.xz-card .mention > button {
+  display:inline-block;vertical-align:middle;width:18px;height:18px;min-height:0;padding:0;margin-left:4px;
+  margin-right:-3px;border:0;border-radius:3px;background:transparent;color:inherit;font-size:15px;line-height:1;
+}
+.xz-card .mention > button:hover { background:#654ca0 }
+.xz-card summary { min-height:44px;padding-block:8px }
+.xz-card .prompt-detail summary { list-style:none }
+.xz-card .prompt-detail summary::-webkit-details-marker { display:none }
+.xz-card .prompt-detail :is(.expand,.collapse) { display:block;color:var(--ink-soft);text-decoration:underline }
+.xz-card .prompt-detail .collapse,.xz-card .prompt-detail[open] :is(.expand,.excerpt) { display:none }
+.xz-card .prompt-detail[open] .collapse { display:inline }
+.xz-card .meta { margin-top:6px }
+.xz-card [aria-label="列表分页"] { justify-content:flex-end;margin-top:16px }
+.xz-card [aria-label="列表分页"] span { margin-right:auto }
+.xz-card .toast-stack { position:fixed;inset:12px 12px auto;z-index:10;pointer-events:none;display:grid;justify-items:center }
+.xz-card .alert { max-width:min(100%,38em);background:var(--canvas);border:1px solid var(--glass-edge);box-shadow:var(--shadow-lift);padding:12px 18px;border-radius:var(--radius);pointer-events:auto;max-height:40vh;overflow:auto }
+.xz-card .alert.error { border-color:var(--danger) }
+
+@container (min-width:1101px) {
+  .xz-card .shell:has(.sidebar) { grid-template-columns:156px minmax(0,1fr) }
+  .xz-card .shell:has(.sidebar) .topbar { grid-column:1/-1 }
+  .xz-card .sidebar { width:100%;flex-direction:column;align-items:stretch;align-self:start;padding:12px }
+}
+@container (max-width:1100px) {
+  .xz-card .sidebar { justify-self:start }
+  .xz-card .topbar:has(input) label { width:min(100%,15em) }
+}
+@container (max-width:730px) {
+  .xz-card .generation-fields:not(.video) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .xz-card .model-field { grid-column:1/-1 }
+  .xz-card .context { max-width:100%;width:100%;padding-inline:6px }
+  .xz-card .generation-fields.video { grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr)) }
+  .xz-card .topbar { gap:8px }
+  .xz-card .brand-title {font-size:1em}
+  .xz-card .topbar :is(h1,h2,h3) { font-size:1.08em;padding-left:10px }
+  .xz-card .sidebar button { padding-inline:10px }
+  .xz-card .list-toolbar label { flex:1 }
+  .xz-card .list-toolbar input { width:100% }
+}
+@container (max-width:450px) {
+  .xz-card .brand-title,.xz-card .hide-mobile,.xz-card .sidebar svg { display:none }
+  .xz-card .generation-fields:not(.video),.xz-card .generation-fields.video { grid-template-columns:1fr }
+  .xz-card .sidebar { gap:8px;padding:4px }
+  .xz-card .sidebar button { font-size:.92em;padding-inline:9px }
+  .xz-card .btn { padding-inline:13px }
+  .xz-card .shell { gap:12px }
+  .xz-card .panel { gap:16px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .xz-card *,.xz-card *::before,.xz-card *::after {
+    animation:none !important;transition:none !important;transform:none !important;scroll-behavior:auto !important
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .xz-card :is(.panel,.sidebar,.topbar,.metric,.login-card,dialog,.alert) { background:var(--glass) }
+}
+
+/* At compact widths keep the source rows, including the pager's shared cells. */
+@container (max-width:730px) {
+  .xz-card table,.xz-card tbody { display:block }
+  .xz-card thead { position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden }
+  .xz-card tbody tr { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px;border-bottom:1px solid var(--line-strong) }
+  .xz-card tbody tr :is(th,td) { padding:0;border:0;display:block }
+  .xz-card tbody :is(th,td):not([colspan])::before { content:attr(data-field);display:block;margin-bottom:3px }
+  .xz-card tbody tr :is([colspan],[data-field*="提示词"],[data-field="预览"],[data-field="任务key"]) { grid-column:1/-1 }
+}
+.xz-card video { display:block;width:100%;max-height:72vh;background:var(--canvas);border-radius:calc(var(--radius)*.6) }
+.xz-card .topbar input { border-radius:calc(var(--radius)*.6);padding-inline:16px }
+@container (max-width:730px) {
+  .xz-card .topbar:has(input) label { width:100% }
+}

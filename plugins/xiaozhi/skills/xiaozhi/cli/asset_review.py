@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from html import escape
 from pathlib import Path
-from card_delivery import card_delivery, open_card
+from card_delivery import card_script, card_css, card_delivery, list_text, open_card
 from string import Template
 from image_preview import media_url, write_thumbnail
 from media_results import media_view
@@ -136,7 +136,7 @@ def cell_html(cell, header, previews):
         return f'<span class="no-preview">{status}</span>'
     if isinstance(cell, list):
         return " ".join(f'<span class="ref-number">{escape(str(v))}</span>' for v in cell) or "—"
-    return escape(text(cell))
+    return list_text(text(cell))
 
 
 def write_card(directory, review, files):
@@ -145,25 +145,24 @@ def write_card(directory, review, files):
     tabs, panels = [], []
     for index, (name, table) in enumerate(review["tables"].items()):
         headers, rows = table["columns"], table["rows"]
-        tabs.append(f'<button type="button" aria-pressed="{str(index == 0).lower()}">{name} {review["counts"][name]}</button>')
+        tabs.append(f'<button type="button">{name} {review["counts"][name]}</button>')
         head = "".join(f'<th scope="col">{col}</th>' for col in headers)
         body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header, previews)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
-        content = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>" if rows else f"<p>本批没有{name}。</p>"
+        content = f'<div class="table-scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>' if rows else f"<p>本批没有{name}。</p>"
         footer = f'共 {review["counts"][name]} 个{name}'
         if index == 0:
             outfits = [row for row in rows if row[2] != "无造型"]
             footer += f' · {len(outfits)} 套服装 · {sum(media_url(row[-1]) not in previews for row in outfits)} 套暂无预览'
-        content = f'<footer>{footer}</footer>' + content
-        panels.append(f'<div class="asset-panel" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
+        panels.append(f'<div class="asset-panel" data-summary="{escape(footer)}" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
     with open_card(directory, "asset-review") as output:
         template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
         output.write(Template(template).substitute(
             pager=Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8"),
             root=Path(output.name).stem, tabs="".join(tabs), panels="".join(panels),
-            css=Path(__file__).with_name("picker_actions.css").read_text(encoding="utf-8"),
-            button=('<button type="button" class="btn btn-primary" disabled>确认生成资产</button>'
+            css=card_css(), studio=card_script(),
+            button=('<button type="button" class="btn primary btn-primary" disabled>确认生成资产</button>'
                     if review.get("review_id") else ""),
-            project=review["project_id"], batch=escape(review["ai_auto_batch_key"], quote=True), review=review.get("review_id", "")))
+            project=escape(review.get("project_name") or "当前项目"), batch=escape(review["ai_auto_batch_key"], quote=True), review=review.get("review_id", "")))
     return card_delivery(output.name)
 
 

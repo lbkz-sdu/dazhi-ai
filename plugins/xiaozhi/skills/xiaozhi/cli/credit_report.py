@@ -3,6 +3,8 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from card_delivery import card_script, card_css
+
 
 def cell(value):
     return escape(str(value)) if value is not None and value != "" else "—"
@@ -14,10 +16,10 @@ def render(data):
     quota = data["quota"]
     limit = "未配置" if quota is None else "不限制" if quota == -1 else f"{quota:,}"
     summary = [("项目总消耗", compact, f"{total:,} 积分"),
-               ("任务数", f'{data["task_count"]:,}', "数量"), ("积分限制", limit, "积分")]
-    cards = "".join(f"<section><h2>{label}</h2><strong>{value}</strong><small>{unit}</small></section>"
+               ("任务数", f'{data["task_count"]:,}', "个任务"), ("积分限制", limit, "积分")]
+    cards = "".join(f"<section class='metric'><h2>{label}</h2><strong>{value}</strong><small>{unit}</small></section>"
                     for label, value, unit in summary)
-    columns = ["消费时间", "创建人", f'积分-{data["count_model_cost"]:,}', "状态", "模型", "模型类型", "任务key"]
+    columns = ["消费时间", "创建人", f'积分（共 {data["count_model_cost"]:,}）', "状态", "模型", "模型类型", "任务key"]
     headers = "".join(f'<th scope="col">{title}</th>' for title in columns)
     rows = []
     for row in data["list"]:
@@ -25,23 +27,34 @@ def render(data):
         values = [row["created_at"], row["creator"], f'{row["model_cost"]:,}',
                   {0: "预扣", 1: "成功"}.get(row["state"], row["state"]), row["model_alias"],
                   {1: "图片模型", 2: "视频模型"}.get(kind, f"类型 {kind}"), row["ai_batch_key"]]
-        rows.append("<tr>" + "".join(f"<td>{cell(value)}</td>" for value in values) + "</tr>")
+        cells = [cell(value) for value in values]
+        state = {0: "running", 1: "ready"}.get(row["state"], "draft")
+        cells[3] = f'<span class="pill {state}">{cells[3]}</span>'
+        rows.append("<tr>" + "".join(f"<td>{value}</td>" for value in cells) + "</tr>")
     body = "".join(rows) or '<tr><td colspan="7">本页没有消费记录</td></tr>'
     pages = max(1, (data["count"] + data["page_size"] - 1) // data["page_size"])
     return f"""<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>账号积分消耗</title><style>
-*{{box-sizing:border-box}}body{{background:white;color:#111;font:15px/1.5 system-ui,sans-serif;margin:clamp(16px,3vw,48px)}}
-h1{{font-size:24px}}.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}}
-section,article{{border:1px solid #bbb;border-radius:8px}}section{{padding:18px}}h2,small{{font-size:14px;font-weight:400;margin:0}}
-strong{{font-size:28px;display:block;font-variant-numeric:tabular-nums}}article{{overflow:auto}}
-table{{border-collapse:collapse;width:100%;white-space:nowrap}}td,th{{text-align:left;padding:12px;border-bottom:1px solid #ddd}}
-th{{border-bottom:1px solid #777}}td:nth-child(3),th:nth-child(3){{text-align:right;font-variant-numeric:tabular-nums}}
-footer{{text-align:right;padding:12px}}
-</style><main><h1>账号积分消耗</h1><div class="cards">{cards}</div>
-<p>消费日期　{cell(data["start_date"])} 至 {cell(data["end_date"])}</p>
-<article><table><thead><tr>{headers}</tr></thead><tbody>{body}</tbody></table></article>
-<footer>共 {data["count"]:,} 条记录　·　第 {data["page"]} 页 / 共 {pages} 页</footer></main></html>"""
+{card_css()}
+.xz-card .cards {{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
+.xz-card .metric h2 {{font-size:1em;color:var(--ink-soft)}}
+.xz-card .metric strong {{font-size:2.1em;letter-spacing:-.03em;display:block;margin-block:5px}}
+.xz-card .report-table table {{table-layout:fixed}}
+.xz-card .report-table thead th:first-child {{width:18%}}
+.xz-card .report-table thead th:nth-child(4) {{width:7em}}
+.xz-card .report-table footer {{text-align:right;color:var(--ink-soft);font-size:.9em}}
+@container (max-width:730px) {{
+  .xz-card .cards {{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .xz-card .metric:first-child {{grid-column:1/-1}}
+  .xz-card .metric strong {{font-size:1.55em}}
+}}
+</style><body class="xz-page"><main class="xz-card"><div class="shell">
+<header class="topbar"><h1>账号积分消耗</h1><span class="context">{cell(data["start_date"])} 至 {cell(data["end_date"])}</span></header>
+<div class="cards">{cards}</div>
+<article class="panel report-table"><table><thead><tr>{headers}</tr></thead><tbody>{body}</tbody></table>
+<footer>共 {data["count"]:,} 条记录　·　第 {data["page"]} 页 / 共 {pages} 页</footer></article></div></main>
+<script>{card_script()}</script></body></html>"""
 
 
 def write_report(data, path=None):

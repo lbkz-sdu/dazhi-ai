@@ -2,6 +2,17 @@ for (const slot of root.querySelectorAll('[data-preview]')) {
   const template = root.querySelector('template[data-image="' + slot.dataset.preview + '"]');
   slot.replaceWith(template.content.cloneNode(true));
 }
+for (const article of root.querySelectorAll('article')) {
+  const prompt = article.querySelector('details p');
+  if (!prompt) continue;
+  const choices = new Map();
+  for (const figure of article.querySelectorAll('figure')) {
+    const name = figure.querySelector('figcaption').textContent;
+    const thumb = figure.querySelector('img');
+    choices.set(name, choices.has(name) || !thumb ? null : {thumb});
+  }
+  prompt.replaceChildren(promptFragment(prompt.textContent, choices));
+}
 for (const tiles of root.querySelectorAll('.tiles')) listPager(tiles)(tiles.children);
 
 const shots = root.querySelector('.shots');

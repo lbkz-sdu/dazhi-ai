@@ -1,8 +1,10 @@
 """Build chat and browser previews for media returned by business commands."""
+import tempfile
 from html import escape
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
+from card_delivery import card_css, card_script
 from image_preview import attach_gallery, cached_thumbnail, cell, chat_image, html_image, media_url, preview_urls
 
 IMAGE_FIELDS = {'image_url', 'face_media_url', 'preview_url', 'cover_url', 'video_cover_url',
@@ -10,7 +12,7 @@ IMAGE_FIELDS = {'image_url', 'face_media_url', 'preview_url', 'cover_url', 'vide
 VIDEO_FIELDS = {'video_url', 'clip_url'}
 FORMATS = {'图片': {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp'},
            '视频': {'.mp4', '.webm', '.mov', '.m4v', '.m3u8', '.ogv'}}
-NAMES = ('storyboard_alias', 'asset_name', 'label', 'name', 'character_name', 'scene_name',
+NAMES = ('storyboard_name', 'storyboard_alias', 'asset_name', 'label', 'name', 'character_name', 'scene_name',
          'prop_name', 'location_l3', 'ai_media_second_type', 'project_name', 'ai_project_name')
 
 
@@ -64,11 +66,35 @@ def collect_media(value, default_kind, domain='', parent=''):
                    media_url(value.get('thumbnail_url'), domain), status or '可查看')
 
 
+def video_player(name, url, directory):
+    directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    title = escape(name)
+    with tempfile.NamedTemporaryFile('w', dir=directory.resolve(), prefix='video-player-', suffix='.html',
+                                     encoding='utf-8', delete=False) as player:
+        player.write(f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>{title}</title>
+<style>{card_css()}</style></head>
+<body class="xz-page"><main class="xz-card"><div class="shell">
+<header class="topbar"><h1>{title}</h1></header><div class="panel">
+<video controls playsinline preload="metadata" src="{escape(url, quote=True)}"></video>
+<p role="alert"></p></div></div></main><script>
+{card_script()}
+const video = document.querySelector('video');
+function showError() {{ document.querySelector('[role=alert]').textContent = '视频加载失败，请重新查询视频后再试。'; }}
+video.addEventListener('error', showError);
+if (video.error) showError();
+</script></body></html>''')
+    return player.name
+
+
 def media_view(items, directory=None, card=None):
     rows = []
     kinds = set()
     seen = set()
     images = []
+    videos = []
     for name, identifier, kind, url, thumbnail, status in items:
         identity = (name, identifier, kind, url)
         if identity in seen:
@@ -81,6 +107,9 @@ def media_view(items, directory=None, card=None):
         if not url:
             visual = '暂无预览'
         elif kind == '视频':
+            path = video_player(name, url, directory)
+            preview = f'[播放视频]({quote(path, safe="/")})'
+            videos.append({'name': name, 'id': identifier, 'path': path})
             visual = f'<video controls playsinline preload="none" src="{escape(url, quote=True)}"></video>'
         else:
             number = len(images) + 1
@@ -96,7 +125,7 @@ def media_view(items, directory=None, card=None):
     if images:
         headers.insert(0, '图号')
     gallery_headers = [*headers, '预览']
-    chat_headers = gallery_headers if images else headers
+    chat_headers = gallery_headers
     markdown = [chat_headers, ['---'] * len(chat_headers)]
     gallery_rows = []
     for number, fields, preview, visual in rows:
@@ -104,10 +133,11 @@ def media_view(items, directory=None, card=None):
             fields = [number, *fields]
         gallery_rows.append((fields, visual))
         values = [cell(v) for v in fields]
-        if images:
-            values.append(preview)
+        values.append(preview)
         markdown.append(values)
     view = {'markdown': '\n'.join('| ' + ' | '.join(row) + ' |' for row in markdown)}
+    if videos:
+        view['videos'] = videos
     if images:
         view['images'] = images
     attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label, card=card)
@@ -175,12 +205,17 @@ def add_media_view(result, group, action, directory=None, card=None):
             result['media_view'] = data['media_view']
             return
     kind = '视频' if group in ('smartclip', 'video') and action != 'shot-assets' else '图片'
+    if group == 'project' and action == 'list' and isinstance(data, list):
+        # A project cover has no media ID unless the service supplies one separately.
+        # Do not use the project row's id as a visible media identifier.
+        data = [{key: val for key, val in row.items() if key != 'id'}
+                for row in data if isinstance(row, dict)]
     preview = media_view(collect_media(data, kind), directory, card=card)
     if preview:
         result['media_view'] = preview
 
 
-def paginate_chat_list(result):
+def paginate_chat_list(result, page_size=5):
     """Page the rendered rows, including placeholders, after local previews are attached."""
     view = result.get('media_view') or {}
     original = view.get('markdown', '')
@@ -193,13 +228,13 @@ def paginate_chat_list(result):
     while end < len(lines) and lines[end].startswith('| '):
         end += 1
     rows = lines[start:end]
-    if len(rows) <= 5:
+    if len(rows) <= page_size:
         return
-    count = (len(rows) + 4) // 5
+    count = (len(rows) + page_size - 1) // page_size
     pages = []
     gallery = Path(view['path']) if view.get('path') else None
-    for offset in range(0, len(rows), 5):
-        number = offset // 5 + 1
+    for offset in range(0, len(rows), page_size):
+        number = offset // page_size + 1
         footer = f'第 {number} / {count} 页 · 共 {len(rows)} 条'
         for caption, target in [('上一页', number - 1), ('下一页', number + 1)]:
             if 1 <= target <= count:
@@ -207,7 +242,7 @@ def paginate_chat_list(result):
                     footer += f' · [{caption}]({quote(str(gallery), safe="/")}#page={target})'
                 else:
                     footer += f' · 回复「{caption}」'
-        pages.append('\n'.join([*lines[:start], *rows[offset:offset + 5], '', footer, *lines[end:]]))
+        pages.append('\n'.join([*lines[:start], *rows[offset:offset + page_size], '', footer, *lines[end:]]))
     view.update(markdown=pages[0], markdown_pages=pages)
     data = result.get('data')
     if isinstance(data, dict) and data.get('markdown') == original:
@@ -224,7 +259,7 @@ def attach_chat_card(result, card):
     images = [dict(image_number=f['image_number'], url=f['image_number']) for f in files]
     previews = {number: preview[0] for number, preview in local_previews(images, files).items()}
     with open_card(card['directory'], 'image-list-card') as output:
-        output.write(gallery_fragment(card['title'], card['headers'], card['rows'], previews))
+        output.write(gallery_fragment(card['title'], card['headers'], card['rows'], previews, card.get('page_size', 5)))
     delivery = card_delivery(output.name)
     result['media_view']['card_markdown'] = delivery['card_markdown']
     result['media_view']['browser_path'] = delivery['browser_path']

@@ -60,7 +60,7 @@ def appearance_items(row):
                     match=match, ready=bool(match and prompt.strip()))
         if not item["ready"]:
             item["reason"] = "缺少造型提示词" if match else "缺少可唯一匹配的造型标识"
-        yield f"1:{row['id']}:outfit:{index}", item, prompt
+        yield f"1:{row['id']}:outfit:{index}", item, prompt, ap.get("episode_numbers", [])
 
 
 def target_args(row):
@@ -72,7 +72,7 @@ def target_args(row):
     return args
 
 
-def list_items(project, kinds):
+def list_items(project, kinds, content=None):
     fingerprints = {}
     items = {}
     batch = None
@@ -87,7 +87,8 @@ def list_items(project, kinds):
             batch = data["ai_auto_batch_key"]
             rows = data["list"]
             if kind == 2:
-                rows = [(leaf, " / ".join(filter(None, [l1["location_l1"], l2["location_l2"],
+                rows = [(dict(leaf, scene_path=[l1["location_l1"], l2["location_l2"], leaf.get("atmosphere", "")]),
+                         " / ".join(filter(None, [l1["location_l1"], l2["location_l2"],
                                                          leaf["location_l3"] or leaf["alias"]])))
                         for l1 in rows for l2 in l1["children"] for leaf in l2["children"]]
             else:
@@ -101,8 +102,18 @@ def list_items(project, kinds):
                 fingerprints[f"{kind}:{draft}"] = hashlib.sha256(row["image_prompt"].encode()).hexdigest()
                 items[f"{kind}:{draft}"] = dict(name=name or f"草稿 #{draft}", library_type=kind,
                                                 draft_id=draft, ready=bool(row["image_prompt"].strip()))
+                if content is not None:
+                    content[f"{kind}:{draft}"] = dict(prompt=row["image_prompt"], references=[],
+                                                      episode_numbers=row.get("episode_numbers", []))
+                    if kind == 2:
+                        content[f"{kind}:{draft}"]["scene_path"] = row["scene_path"]
                 if kind == 1:
-                    for key, item, prompt in appearance_items(row):
+                    for key, item, prompt, episodes in appearance_items(row):
+                        if content is not None:
+                            content[key] = dict(prompt=prompt, episode_numbers=episodes, references=[{
+                                "source": "character_face", "draft_id": draft, "asset_id": row.get("asset_id"),
+                                "name": name,
+                            }])
                         items[key] = item
                         fingerprints[key] = hashlib.sha256(prompt.encode()).hexdigest()
             if len(seen) == int(data["total"]):
@@ -124,7 +135,7 @@ def save(path, data):
             Path(stream.name).unlink(missing_ok=True)
 
 
-def prepare(args, plan, path):
+def prepare(args, plan, path, project_name="当前项目"):
     if plan.get("results"):
         raise ValueError("本批已有提交记录，请查看结果")
     keys = [key for key, row in plan["items"].items() if row["ready"]] if args.all else list(dict.fromkeys(args.items))
@@ -142,6 +153,7 @@ def prepare(args, plan, path):
                                   if k in ("model_id", "resolution", "aspect_ratio") and v is not None})
     sys.path.insert(0, str(HERE / "cli"))
     from generation_picker import write_chat_picker
+    preview["project_name"] = project_name
     card = write_chat_picker(args.chat_picker, preview, 1, summary)["data"]
     plan.update(selection=keys, picker_id=card["picker_id"], sizes=preview["resolutions_by_model"])
     save(path, plan)
@@ -209,6 +221,8 @@ def main():
     listing = sub.add_parser("list")
     listing.add_argument("--project-id", type=int, required=True)
     listing.add_argument("--types", type=int, choices=TYPES, nargs="+", required=True)
+    listing.add_argument("--chat-picker", type=Path, help="在对话中按资产展示生图提示词")
+    listing.add_argument("--items", nargs="+", help="只核对指定条目")
     picker = sub.add_parser("settings")
     scope = picker.add_mutually_exclusive_group(required=True)
     scope.add_argument("--all", action="store_true")
@@ -231,8 +245,15 @@ def main():
     directory = client["session_path"]().parent / "image-batches"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.action == "list":
-        source, items, fingerprints = list_items(args.project_id, args.types)
-        response = dict(project_id=args.project_id, items=items, submitted=False)
+        content = {}
+        source, items, fingerprints = list_items(args.project_id, args.types, content)
+        if args.items:
+            if any(key not in items for key in args.items):
+                raise ValueError("指定条目不在当前草稿清单中，请重新核对")
+            selected = set(args.items)
+            items = {key: row for key, row in items.items() if key in selected}
+        response = dict(project_id=args.project_id, items={k: {**row, **content[k]} for k, row in items.items()},
+                        submitted=False)
         for is_appearance, field in [(False, "batch"), (True, "appearance_batch")]:
             group = {k: row for k, row in items.items() if (row.get("target") == "appearance") == is_appearance}
             if not group and is_appearance:
@@ -241,6 +262,11 @@ def main():
             save(directory / batch, dict(owner=owner, project=args.project_id, source=source,
                                          items=group, fingerprints={k: fingerprints[k] for k in group}))
             response[field] = batch
+        if args.chat_picker:
+            sys.path.insert(0, str(HERE / "cli"))
+            from prompt_review import write_prompt_review
+            response["project_name"] = client["project_display_name"](args.project_id, session=session)
+            response.update(write_prompt_review(args.chat_picker, response["items"], args.types, response["project_name"]))
         return response
     path = directory / str(args.batch)
     import fcntl
@@ -253,7 +279,7 @@ def main():
             return {"project_id": plan["project"], "selection": plan.get("selection", []),
                     "items": plan["items"], "results": plan.get("results", {})}
         if args.action == "settings":
-            return prepare(args, plan, path)
+            return prepare(args, plan, path, client["project_display_name"](plan["project"], session=session))
         return submit(args, plan, path)
 
 

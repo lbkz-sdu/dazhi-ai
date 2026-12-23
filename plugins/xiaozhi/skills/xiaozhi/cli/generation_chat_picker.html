@@ -1,18 +1,11 @@
 <style>
-__ACTION_CSS__
-#__PICKER_ID__ { container-type: inline-size; }
-#__PICKER_ID__ .generation-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 8px; }
-#__PICKER_ID__ .generation-fields.video { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
-#__PICKER_ID__ .generation-fields > div { min-width: 0; }
-#__PICKER_ID__ [hidden] { display: none; }
-@container (max-width: 500px) {
-  #__PICKER_ID__ .generation-fields, #__PICKER_ID__ .generation-fields.video { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #__PICKER_ID__ .model-field { grid-column: 1 / -1; }
-}
+__CARD_CSS__
 </style>
-<section id="__PICKER_ID__" aria-labelledby="__PICKER_ID__-title">
-  <h3 id="__PICKER_ID__-title"><span data-heading></span> · <span data-target></span></h3>
-  <p data-references hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<section class="xz-card" lang="zh-CN" id="__PICKER_ID__" aria-labelledby="__PICKER_ID__-title">
+<div class="shell compact">
+  <header class="topbar"><h3 id="__PICKER_ID__-title" data-heading></h3><span class="context" data-target></span></header>
+  <div class="panel">
+  <p data-references hidden></p>
   <div class="generation-fields">
     <div class="model-field">
       <label class="form-label">模型<select class="form-select" name="model" required></select></label>
@@ -34,10 +27,13 @@ __ACTION_CSS__
     <input class="form-control" name="storyboardName" placeholder="留空使用默认名称">
   </label>
   <p data-size-hint role="status" hidden></p>
-  <div class="xiaozhi-picker-actions"><button class="btn btn-primary" type="button" disabled>确认生成</button></div>
+  <div class="xiaozhi-picker-actions"><button class="btn primary btn-primary" type="button" disabled>确认生成</button></div>
   <p role="status" aria-live="polite"></p>
+  </div>
+</div>
 </section>
 <script>
+__STUDIO__
 (() => {
   const root = document.getElementById('__PICKER_ID__');
   const config = __CONFIG__;
@@ -52,6 +48,27 @@ __ACTION_CSS__
   if (!config.video) ratio.closest('div').before(size.closest('div'));
   const customSize = field('customSize'), customRatio = field('customRatio');
   const button = root.querySelector('button'), status = root.querySelector('[aria-live]');
+  let sent = false;
+  const cancel = config.window ? document.createElement('button') : null;
+  if (cancel) {
+    cancel.className = 'btn';
+    cancel.textContent = '取消';
+    cancel.onclick = async () => {
+      if (sent) return;
+      sent = true;
+      refresh();
+      try {
+        const response = await fetch('cancel',{method:'POST'});
+        if (!response.ok) throw Error();
+        status.textContent = '已取消生成';
+      } catch {
+        sent = false;
+        refresh();
+        status.textContent = '取消失败，请查看终端。';
+      }
+    };
+    button.before(cancel);
+  }
   const sizeHint = root.querySelector('[data-size-hint]');
   root.querySelector('[data-heading]').textContent = config.heading;
   root.querySelector('[data-target]').textContent = config.context;
@@ -60,7 +77,6 @@ __ACTION_CSS__
     references.textContent = config.references;
     references.hidden = false;
   }
-  let sent = false;
   const custom = '__custom__';
 
   function populate(select, pairs, allowCustom = false) {
@@ -127,6 +143,7 @@ __ACTION_CSS__
     customSize.hidden = size.value !== custom;
     customRatio.hidden = ratio.value !== custom;
     sizeHint.hidden = !sizeHint.textContent || !!selected(size, customSize);
+    if (cancel) cancel.disabled = sent;
     button.disabled = sent || (config.video && (!selected(duration, customDuration)
       || (duration.value === custom && !customDuration.checkValidity()))) || !model.value || !selected(size, customSize) || !selected(ratio, customRatio);
   }
@@ -161,10 +178,12 @@ __ACTION_CSS__
             aspect_ratio: selected(ratio, customRatio), resolution: selected(size, customSize),
             ...(name ? {storyboard_name: name} : {})})});
         if (!response.ok) throw Error('confirm');
+        button.dataset.confirmed = '';
         status.textContent = '已确认，请在 CLI 查看提交结果。';
         return;
       }
       await window.openai.sendFollowUpMessage({ prompt: selection, title: '将生成参数发给 Codex' });
+      button.dataset.confirmed = '';
       status.textContent = '请在对话中查看确认消息。';
     } catch {
       sent = false;

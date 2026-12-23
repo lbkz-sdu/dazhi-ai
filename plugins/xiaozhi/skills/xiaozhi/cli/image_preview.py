@@ -11,6 +11,8 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote, urlsplit
 
+from card_delivery import card_script, card_css, list_text
+
 
 def cell(value):
     return re.sub(r'([\\|`*_<>{}\[\]])', r'\\\1', ' '.join(str(value).split()))
@@ -40,7 +42,8 @@ def preview_urls(path, base, domain='', thumbnail=''):
     parts = urlsplit(original)
     # Existing query strings can contain signatures or a stored transformation.
     if not thumb and not parts.query and not parts.fragment and parts.hostname in {
-            'ai-video.haokanju.cn', 'oversea-media-ai.haokanju.cn', 'lbkz-media-ai.tos-cn-beijing.volces.com'}:
+            'ai-video-new.haokanju.cn', 'ai-asset-new.haokanju.cn',
+            'oversea-media-ai-new.haokanju.cn', 'lbkz-media-ai-new.tos-cn-beijing.volces.com'}:
         thumb = original + '?x-tos-process=image/resize,w_480'
     return {'thumbnail_url': thumb, 'preview_url': base.rstrip('/') + '/cli/v1/image-preview#' + quote(original, safe='')}
 
@@ -122,10 +125,11 @@ def html_image(label, urls, original=None):
     return f'<a{source} href="{escape(urls["preview_url"], quote=True)}" target="_blank" rel="noopener noreferrer">{content}</a>'
 
 
-def gallery_fragment(title, headers, rows, previews):
+def gallery_fragment(title, headers, rows, previews, page_size=5):
     table_rows = []
     for values, visual in rows:
-        cells = ''.join(f'<td>{escape(str(value))}</td>' for value in values)
+        cells = ''.join(f'<td class="image-prompt">{list_text(str(value))}</td>' if header == '提示词'
+                        else f'<td>{escape(str(value))}</td>' for header, value in zip(headers, values))
         number = values[0] if headers[0] == '图号' and isinstance(values[0], int) else None
         if number in previews:
             thumbnail = f'<img src="{previews[number]}" alt="图 {number}" loading="lazy">'
@@ -134,24 +138,25 @@ def gallery_fragment(title, headers, rows, previews):
         table_rows.append(f'<tr>{cells}<td>{visual}</td></tr>')
     template = Template(Path(__file__).with_name('image_gallery.html').read_text(encoding='utf-8'))
     return template.substitute(
-        root='gallery-' + secrets.token_hex(12), paginate='true' if title != '视频详情' else 'false',
+        css=card_css(), studio=card_script(), root='gallery-' + secrets.token_hex(12), paginate='true' if title != '视频详情' else 'false',
+        page_size=page_size, gallery_class='project-images' if '提示词' in headers else '',
         title=escape(title), headers=''.join(f'<th scope="col">{escape(h)}</th>' for h in headers),
         rows=''.join(table_rows), pager=Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8'))
 
 
-def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表", card=None):
+def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表", card=None, page_size=5):
     if not rows:
         return
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fragment = gallery_fragment(title, headers, rows, {})
-    if card is not None and len(rows) > 5 and headers[0] == '图号':
-        card.update(title=title, headers=headers, rows=rows, directory=directory)
+    fragment = gallery_fragment(title, headers, rows, {}, page_size)
+    if card is not None and headers[0] == '图号' and ('提示词' in headers or len(rows) > page_size):
+        card.update(title=title, headers=headers, rows=rows, directory=directory, page_size=page_size)
     with tempfile.NamedTemporaryFile('w', dir=directory.resolve(), prefix='image-list-', suffix='.html',
                                      encoding='utf-8', delete=False) as gallery:
         gallery.write('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                       '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                      f'<title>{escape(title)}</title><body>{fragment}</body></html>')
+                      f'<title>{escape(title)}</title><body class="xz-page">{fragment}</body></html>')
     data['path'] = gallery.name
     path = quote(gallery.name, safe='/:~._-')
     has_image_links = DETAIL in data['markdown']
