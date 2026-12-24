@@ -88,8 +88,8 @@ def parse(commands):
             from final_commands import options
             options(command, spec, read_json)
             continue
-        if name in ("upload credentials", "asset upload-image"):
-            image_files = command.add_mutually_exclusive_group(required=True)
+        if name in ("upload credentials", "asset upload-image", "script replace-reference", "script add-reference"):
+            image_files = command.add_mutually_exclusive_group(required=not spec.get("storyboard_tool"))
             image_files.add_argument("--file", type=Path, help="本地图片路径")
             image_files.add_argument("--choose-file", action="store_true", help="打开本机图片选择窗口")
         if spec.get("file_field"):
@@ -556,6 +556,7 @@ def valid_value(value, rule):
         return True
     ranges = {
         "positive": (1, 2147483647),
+        "shot_id": (1, 9007199254740991),  # Millisecond IDs must round-trip through the JS card.
         "project_type": (1, 4),
         "skill_type": (1, 2),
         "gen_mode": (1, 2),
@@ -845,8 +846,11 @@ def visible_commands(commands):
     if not {"login", "feature list"}.issubset(allowed):
         raise CliError(502, "功能清单缺少登录或查询入口")
     # Local aliases and composite commands require all of their server commands.
-    return {name: spec for name, spec in commands.items()
-            if all(source in allowed for source in spec.get("sources", [name]))}
+    visible = {name: spec for name, spec in commands.items()
+               if all(source in allowed for source in spec.get("sources", [name]))}
+    import storyboard_cli
+    storyboard_cli.add_asset_upload(visible, commands, allowed, features)
+    return visible
 
 
 def run():
@@ -871,8 +875,10 @@ def run():
     result = execute(available if args.group == "schema" else commands, args, image_card, available)
     if args.group == "feature" and result.get("code") == 200 and isinstance(result.get("data"), list):
         from final_commands import public_features
+        import storyboard_cli
         result["data"] = [dict(f) if isinstance(f, dict) else f for f in result["data"]]
         public_features(result["data"], commands)
+        storyboard_cli.public_features(result["data"])
     if args.group == "final" or commands.get(target, {}).get("storyboard_tool"):
         return result
     data = result.get("data")
@@ -931,6 +937,8 @@ def execute(commands, args, image_card=None, available=None):
         return login(args, commands["login"])
 
     spec = commands[args.group + " " + args.action]
+    if spec.get("storyboard_tool"):
+        spec = available[args.group + " " + args.action]
     params = read_json(args.input) if args.input is not None else {}
     if not isinstance(params, dict):
         raise CliError(400, "--input must be a JSON object")
@@ -943,17 +951,27 @@ def execute(commands, args, image_card=None, available=None):
         session = read_session()
 
         def send_story(name, body):
-            if name not in available:
-                raise CliError(403, "当前账号未开放该操作")
+            if name not in available or not available[name].get("path"):
+                raise storyboard_cli.Failure("当前账号未开放该操作", 403)
             try:
                 return request(commands[name], body, session["base_url"], session)
             except CliError as error:
                 raise storyboard_cli.Failure(str(error), error.code) from error
 
+        def upload_reference(project):
+            from local_images import put_image
+            path = args.file or choose_local_file("选择分镜参考图", ["png", "jpg", "jpeg", "webp", "gif"])
+            if path is None:
+                return {"code": 200, "message": "已取消上传", "data": {"cancelled": True}}
+            return put_image(path, project, send_story, build_opener(NoRedirect()))
+
         try:
             return storyboard_cli.execute(
                 args, params, spec, session, session_path().parent, send_story, valid_value,
-                lambda pid: project_display_name(pid, available, session))
+                lambda pid: project_display_name(pid, available, session), upload_reference,
+                reference_mode=available.get(storyboard_cli.REPLACE, {}).get("reference_mode", "readonly"),
+                can_select=storyboard_cli.EDIT in available and "asset image-list" in available,
+                can_upload=storyboard_cli.ADD in available)
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise CliError(getattr(error, "code", 400), str(error)) from error
     if args.group == "final":

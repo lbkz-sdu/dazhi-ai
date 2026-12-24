@@ -6,7 +6,7 @@
 
 ## 安装步骤
 
-收到用户的安装请求后，请把完整 ZIP 解压到用户自己的持久目录（例如 ~/.local/share/lbkz-ai/marketplace/0.1.78-production），包括隐藏的 .agents 和 .codex-plugin。以下命令在解压根目录运行。使用装有 Codex CLI、Python 3.9+ 和桌面浏览器的 macOS、Linux 或 WSL 环境。
+收到用户的安装请求后，请把完整 ZIP 解压到用户自己的持久目录（例如 ~/.local/share/lbkz-ai/marketplace/0.1.84-production），包括隐藏的 .agents 和 .codex-plugin。以下命令在解压根目录运行。使用装有 Codex CLI、Python 3.9+ 和桌面浏览器的 macOS、Linux 或 WSL 环境。
 
 ```sh
 codex plugin marketplace add "$PWD"

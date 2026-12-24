@@ -17,12 +17,22 @@ function promptText(parent){
 
 // Keep the popup outside the scrolling editor and the table's clipped border.
 // Keep focus in the editor so the captured @query is still the replacement range.
-function imageMenu(field,choose){
+function imageMenu(field,choose,browse){
   const menu=add(root,'div','','choices');
   const categories=add(menu,'div','','choice-kinds');
   categories.setAttribute('role','group');
   categories.setAttribute('aria-label','参考图分类');
   const list=add(menu,'div','','choice-images');
+  if(data.can_edit_references){
+    const project=add(menu,'button','＋ 从项目图库添加','pick-project');
+    project.type='button';
+    project.onclick=()=>{
+      if(!range)return;
+      const at=range.cloneRange();
+      close();
+      browse(at);
+    };
+  }
   list.id=field.id+'-images';
   list.setAttribute('role','listbox');
   list.setAttribute('aria-label','选择参考图');
@@ -163,6 +173,8 @@ function bindEditor(item){
   const {field,choices,shot}=item;
   const {menu,close,show,onKey}=imageMenu(field,(range,name)=>{
     replace(range,promptFragment('{{'+name+'}}',choices,true));
+  },range=>{
+    openLibrary(item,null,ref=>replace(range,imageMention(ref.name,ref,true)),range.toString().slice(1));
   });
   item.menu=menu;
   function dismiss(){
@@ -181,6 +193,46 @@ function bindEditor(item){
   };
   item.reset();
 
+  // Removed tags leave no text in the saved prompt. A hidden anchor is kept
+  // only as long as the surrounding content survives the user's edits.
+  item.detach=(slot,name)=>{
+    close();
+    slot.anchors=[];
+    function anchor(){
+      const mark=document.createElement('span');
+      mark.hidden=true;
+      mark.contentEditable='false';
+      slot.anchors.push(mark);
+      return mark;
+    }
+    const target='{{'+name+'}}';
+    const walker=document.createTreeWalker(field,NodeFilter.SHOW_TEXT);
+    const plain=[];
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(!node.parentElement.closest('[data-mention]')&&canonical(node.data).includes(target))plain.push(node);
+    }
+    for(const node of plain){
+      const parts=canonical(node.data).split(target);
+      const fragment=document.createDocumentFragment();
+      parts.forEach((part,index)=>{
+        if(index)fragment.append(anchor());
+        if(part)fragment.append(part);
+      });
+      node.replaceWith(fragment);
+    }
+    for(const chip of field.querySelectorAll('[data-mention]')){
+      if(chip.dataset.mention===name)chip.replaceWith(anchor());
+    }
+  };
+  item.attach=(slot,ref)=>{
+    for(const mark of slot.anchors||[]){
+      if(field.contains(mark))mark.replaceWith(ref.missing?'{{'+ref.name+'}}':imageMention(ref.name,ref,true));
+    }
+    slot.anchors=[];
+  };
+  item.refresh=()=>refresh(false);
+
   function selectionRange(){
     const selection=window.getSelection();
     if(!selection.rangeCount)return null;
@@ -192,7 +244,7 @@ function bindEditor(item){
     close();
     field.focus({preventScroll:true});
     range.deleteContents();
-    const end=fragment?.lastChild;
+    const end=fragment?.nodeType===Node.DOCUMENT_FRAGMENT_NODE?fragment.lastChild:fragment;
     if(end){
       range.insertNode(fragment);
       if(end.nodeType===Node.TEXT_NODE)range.setStart(end,end.length);

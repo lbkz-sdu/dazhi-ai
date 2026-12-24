@@ -10,6 +10,7 @@ from pathlib import Path
 from asset_review import local_previews
 from card_delivery import card_css, card_script, open_card, card_delivery
 from shot_review import KINDS
+from storyboard_library import locked
 
 
 def larger_preview(path, temp):
@@ -33,18 +34,23 @@ def prompt_card(directory, data, label):
     previews = local_previews(images, files)
     thumbnails = []
     paths = {}
+    originals = {ref["local_path"] for shot in data["shots"] for ref in shot["assets"]}
     # Store a single thumbnail and one compressed enlargement per local original, even across shots.
     with tempfile.TemporaryDirectory() as work:
         for local, (thumb, _) in previews.items():
             n = paths[local] = len(paths) + 1
             thumbnails.append(f'<img data-thumb="{n}" src="{escape(thumb)}">')
-            large = larger_preview(local, Path(work) / f"{n}.jpg")
+            large = larger_preview(local, Path(work) / f"{n}.jpg") if local in originals else ""
             if large:
                 thumbnails.append(f'<img data-large="{n}" src="{large}">')
     pictures = "<template data-local-thumbs>" + "".join(thumbnails) + "</template>"
     shots = []
     for shot in data["shots"]:
-        refs = [{"kind": "上传" if a["library_type"] == 4 else KINDS[a["library_type"]], "name": a["name"], "number": paths.get(a["local_path"]),
+        refs = [{"kind": "上传" if a["library_type"] == 4 else KINDS[a["library_type"]], "name": a["name"],
+                 "outfit": a.get("ai_media_second_type") if a["library_type"] == 1 else None,
+                 "locked": locked(a),
+                 "removable": a.get("removable") is True, "file_key": a.get("file_key"),
+                 "number": paths.get(a["local_path"]), "reference_index": a.get("reference_index"),
                  "key": [a.get("asset_id"), a.get("media_id")], "missing": a["missing"]} for a in shot["assets"]]
         note = shot["note"]
         if shot["sync_status"] in ("pending", "pushed"):
@@ -52,9 +58,19 @@ def prompt_card(directory, data, label):
         shots.append(dict(id=shot["id"], revision=shot["revision"], name=shot["name"], prompt=shot["prompt"],
                           refs=refs, note=note))
 
-    saved = set(data.get("saved", []))
+    focus = data.get("added_reference", {}).get("shot_id")
+    saved = {focus} if focus else set(data.get("saved", []))
     first = next((i for i, shot in enumerate(shots) if shot["id"] in saved), 0)
+    library = [dict(kind=KINDS[ref["library_type"]], key=[ref["asset_id"], ref["media_id"]],
+                    name=ref["name"], subject=ref["subject"], label=ref["label"], version=ref["version"],
+                    number=paths.get(ref["local_path"])) for ref in data.get("library", [])]
     payload = dict(shots=shots, review_id=data["review_id"], first=first,
+                   library=library, library_errors=data.get("library_errors", {}),
+                   can_edit_references=data.get("can_edit_references", False),
+                   supports_reference_edit=data.get("supports_reference_edit", False),
+                   supports_reference_upload=data.get("supports_reference_upload", False),
+                   can_upload_reference=data.get("can_upload_reference", False),
+                   reference_mode=data.get("reference_mode", "storyboard"),
                    episode=data["episode_number"], episodes=data.get("episodes", []),
                    context=f'{label} · 共 {len(shots)} 镜')
     template = Path(__file__).with_name("storyboard_prompts.html").read_text(encoding="utf-8")
@@ -63,7 +79,8 @@ def prompt_card(directory, data, label):
         path = Path(card.name)
         template = template.replace("__ROOT__", path.stem).replace("__CARD_CSS__", card_css())
         template = template.replace("__STUDIO__", card_script()).replace("__PAGER__", pager)
-        for slot, source in (("__MENTIONS__", "storyboard_mentions.js"), ("__EDITOR__", "storyboard_editor.js")):
+        for slot, source in (("__MENTIONS__", "storyboard_mentions.js"), ("__EDITOR__", "storyboard_editor.js"),
+                             ("__PICKER__", "storyboard_picker.js")):
             template = template.replace(slot, Path(__file__).with_name(source).read_text(encoding="utf-8"))
         template = template.replace("__PICTURES__", pictures)
         card.write(template.replace("__DATA__", json.dumps(payload, ensure_ascii=True).replace("<", "\\u003c")))

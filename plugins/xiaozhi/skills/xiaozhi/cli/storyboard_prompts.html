@@ -10,13 +10,13 @@ __CARD_CSS__
 #__ROOT__ .list-toolbar label {gap:10px}
 #__ROOT__ .list-toolbar select {width:auto;min-height:38px;max-width:240px;padding:7px 12px}
 #__ROOT__ .list-toolbar small {margin-left:auto}
-#__ROOT__ .editor {display:block;width:100%;min-height:clamp(180px,34cqw,280px);max-height:340px;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;background:var(--glass-edge);border:1px solid var(--line-strong);border-radius:8px;padding:10px 13px;line-height:1.85;user-select:text}
+#__ROOT__ .editor {display:block;width:100%;flex:1 1 auto;height:clamp(300px,55cqw,470px);min-height:220px;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;background:var(--glass-edge);border:1px solid var(--line-strong);border-radius:8px;padding:10px 13px;line-height:1.85;user-select:text}
 #__ROOT__ .editor:hover {border-color:var(--accent)}
 #__ROOT__ .editor:focus {outline:2px solid var(--accent);outline-offset:2px}
 #__ROOT__ .editor[aria-invalid=true] {border-color:var(--danger)}
 #__ROOT__ .choices {
   position:absolute;z-index:5;display:grid;grid-template-columns:36% minmax(0,1fr);
-  grid-template-rows:minmax(0,1fr);width:312px;height:280px;padding:0;overflow:hidden;
+  grid-template-rows:minmax(0,1fr) auto;width:312px;height:280px;padding:0;overflow:hidden;
   border:1px solid #424242;border-radius:8px;box-shadow:0 6px 16px #0007;
   background:#202020;color:#f4f4f5;font-size:13px;line-height:20px;
 }
@@ -34,40 +34,90 @@ __CARD_CSS__
 #__ROOT__ .choice-kinds button:disabled {color:#818181;opacity:1;cursor:default}
 #__ROOT__ .choice-kinds button[aria-pressed=true],#__ROOT__ .choice-images button[data-highlight] {background:#353535}
 #__ROOT__ .choice-images button {padding:4px 6px}
+#__ROOT__ .choices .pick-project {grid-column:1/-1;justify-content:center;min-height:36px;border-top:1px solid var(--line-strong);border-radius:0;color:#ffb0d8;background:var(--accent-soft)}
 #__ROOT__ .choice-images :is(img,.choice-placeholder) {
   display:block;flex:none;width:28px;height:28px;object-fit:cover;background:#373737;border-radius:50%;
 }
 #__ROOT__ .choice-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #__ROOT__ .choices p {color:var(--muted);margin:6px}
-#__ROOT__ table {table-layout:fixed}
-#__ROOT__ th:first-child {width:90px}
-#__ROOT__ th.refs {width:34%}
-#__ROOT__ td {vertical-align:top;overflow-wrap:anywhere}
-#__ROOT__ .prompt {white-space:pre-wrap;user-select:text;line-height:1.75}
+/* Keep the same two tracks in the chat card and its wider browser view. */
+#__ROOT__ table,#__ROOT__ thead,#__ROOT__ tbody {display:block}
+#__ROOT__ thead {position:static;clip-path:none;width:auto;height:auto}
+#__ROOT__ tr {display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:0;border:0}
+#__ROOT__ table:has(.refs) tr {grid-template-columns:min(35%,352px) minmax(0,1fr)}
+#__ROOT__ tr > :is(td,th) {grid-column:auto;padding:12px;overflow-wrap:anywhere}
+#__ROOT__ tr > th {padding-block:9px}
+#__ROOT__ tr > :first-child:not(:last-child) {border-right:1px solid var(--line)}
+#__ROOT__ tr > td::before {display:none}
+#__ROOT__ tr:hover {background:transparent}
+#__ROOT__ tr > td:last-child {display:flex;flex-direction:column}
+#__ROOT__ .prompt {white-space:pre-wrap;user-select:text;line-height:1.75;max-height:540px;overflow:auto}
 #__ROOT__ textarea {display:block;resize:vertical;line-height:1.75;min-height:100px;max-height:340px}
 #__ROOT__ .warning {color:var(--warn);margin-top:5px}
-#__ROOT__ .images {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-#__ROOT__ .images button {display:block;min-height:0;padding:0;border:0;background:none;width:100%;cursor:zoom-in}
-#__ROOT__ .images img {width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--glass-strong)}
-#__ROOT__ .images figcaption {font-size:12px;margin-top:4px;line-height:1.45}
-#__ROOT__ .images small {margin-right:6px;color:var(--muted)}
+#__ROOT__ .ref-group {container-type:inline-size}
+#__ROOT__ .ref-group + .ref-group {border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+#__ROOT__ .group-title {display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+#__ROOT__ .images {display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+#__ROOT__ .images figure {flex:0 0 calc(50% - 4px);scroll-snap-align:start}
+#__ROOT__ .images figure:only-child {flex-basis:min(100%,184px)}
+#__ROOT__ .image-nav {display:flex;align-items:center;justify-content:space-between;gap:2px;color:var(--muted);font-size:12px;margin-top:5px}
+#__ROOT__ .image-nav button {min-height:26px;width:28px;padding:0;border:1px solid var(--line-strong);border-radius:6px;background:var(--glass-edge);font-size:18px}
+@container (min-width:196px) {
+  #__ROOT__ .image-nav.pair {display:none}
+}
+@container (max-width:195.99px) {
+  #__ROOT__ .images figure {flex-basis:100%}
+}
+#__ROOT__ .images figcaption {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#__ROOT__ .images .zoom img,#__ROOT__ .images figure .add-image {aspect-ratio:16/9}
+#__ROOT__ .images figure .add-image:only-child {aspect-ratio:auto;min-height:48px}
+#__ROOT__ figure {position:relative;display:flex;flex-direction:column;overflow-wrap:anywhere}
+#__ROOT__ .zoom {display:block;min-height:0;padding:0;border:0;background:none;width:100%;cursor:zoom-in}
+#__ROOT__ .zoom img,#__ROOT__ .no-preview,#__ROOT__ figure .add-image {display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:var(--glass-strong);border-radius:7px}
+#__ROOT__ .no-preview {display:grid;place-items:center;padding:6px;color:var(--muted);font-size:12px}
+#__ROOT__ .images .no-preview {padding:20px 8px}
+#__ROOT__ figcaption {flex:1;font-size:12px;margin-top:5px;line-height:1.45}
+#__ROOT__ .removed {text-decoration:line-through;color:var(--muted)}
+#__ROOT__ .group-title button {min-height:30px;padding:3px 10px;line-height:1;font-size:13px;border:1px solid #934465;border-radius:7px;background:var(--accent-soft);color:#ffb0d8}
+#__ROOT__ .remove-image {position:absolute;top:3px;right:3px;width:23px;height:23px;min-height:0;padding:0;line-height:1;border-radius:50%;border:1px solid #ffffff70;background:#101012de;box-shadow:0 1px 4px #0007;font-size:17px}
+#__ROOT__ .remove-image:hover {color:var(--danger);border-color:currentColor}
+#__ROOT__ figure .add-image {border:1px dashed var(--line-strong);color:var(--ink-soft);min-height:44px;padding:4px}
+#__ROOT__ .add-image:hover {border-color:var(--accent);color:var(--accent)}
 #__ROOT__ dialog {margin:auto;max-width:95%;width:min(800px,95%);background:var(--glass);border:1px solid var(--line)}
 #__ROOT__ dialog::backdrop {background:rgba(0,0,0,.72)}
-#__ROOT__ dialog img {width:100%;object-fit:contain;max-height:70vh;display:block}
-#__ROOT__ dialog header {display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#__ROOT__ dialog > img {width:100%;object-fit:contain;max-height:70vh;display:block}
+#__ROOT__ dialog header {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#__ROOT__ [data-library][open] {display:flex;flex-direction:column;gap:12px;max-height:90dvh}
+#__ROOT__ [data-library] header {margin:0}
+#__ROOT__ [data-library] h3 {flex:1;font-size:16px}
+#__ROOT__ [data-library] .search {display:flex;gap:8px}
+#__ROOT__ [data-library] .search button {flex:none}
+#__ROOT__ [data-library] .results {overflow:auto;overscroll-behavior:contain;min-height:96px}
+#__ROOT__ .results > p {padding:12px 0}
+#__ROOT__ .results > button {display:block;margin:12px auto}
+#__ROOT__ .gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(130px,100%),1fr));gap:16px 12px}
+#__ROOT__ .gallery figure .btn {padding:5px 6px;min-height:36px;margin-top:8px;font-size:13px}
+#__ROOT__ .gallery figure .btn:enabled {background:var(--accent-soft);border-color:#934465;color:#ffb0d8}
+#__ROOT__ .gallery .zoom img {aspect-ratio:4/3}
+#__ROOT__ .gallery small {display:block}
+#__ROOT__ .shared:not(:empty) {border-top:1px solid var(--line);padding-top:12px;color:var(--ink-soft);font-size:13px}
+#__ROOT__ .shared button {float:right;margin-left:10px}
+#__ROOT__ .local-image {grid-column:1/-1;margin-top:12px;width:100%;font-size:13px;min-height:38px}
+#__ROOT__ [data-local-upload] {width:min(420px,94%)}
+#__ROOT__ [data-local-upload] p {font-size:14px;line-height:1.6;color:var(--ink-soft);margin:10px 0}
+#__ROOT__ [data-local-upload] label {margin-top:16px}
+#__ROOT__ [data-local-upload] .local-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+#__ROOT__ [data-local-upload] .warning {color:var(--warn)}
 #__ROOT__ .panel {gap:12px}
 @container (max-width:730px) {
-  #__ROOT__ tbody tr {grid-template-columns:minmax(0,1fr);gap:10px}
-  #__ROOT__ tbody tr td:first-child {display:none}
-  #__ROOT__ tbody tr td::before {display:none}
-  #__ROOT__ .images {grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}
-  #__ROOT__ .images figure {max-width:170px}
-}
-@container (min-width:511px) and (max-width:730px) {
+  #__ROOT__ .panel {padding:14px}
   #__ROOT__ .context {width:auto;max-width:45%;padding-inline:0}
+  #__ROOT__ tr > :is(td,th) {padding:10px}
 }
 @container (max-width:510px) {
   #__ROOT__ [aria-label="列表分页"] {width:100%}
+  #__ROOT__ footer {position:static}
+  #__ROOT__ .gallery {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container (max-width:450px) {
   #__ROOT__ .list-toolbar {display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -77,7 +127,14 @@ __CARD_CSS__
   #__ROOT__ .topbar {gap:8px;padding:10px}
   #__ROOT__ .btn {padding:5px 10px;font-size:13px}
   #__ROOT__ .topbar h3 {white-space:nowrap}
-  #__ROOT__ .images {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #__ROOT__ .panel {padding:8px}
+  #__ROOT__ table:has(.refs) tr {grid-template-columns:36% minmax(0,1fr)}
+  #__ROOT__ tr > :is(td,th) {padding:6px}
+  #__ROOT__ .editor {padding:7px 8px;line-height:1.7}
+  #__ROOT__ .mention > span {max-width:calc(100% - 48px)}
+  #__ROOT__ .group-title {flex-wrap:wrap;gap:2px}
+  #__ROOT__ .group-title button {padding:2px 4px;font-size:12px}
+  #__ROOT__ .btn.local-image {padding:5px 2px;font-size:12px}
 }
 </style>
 <section class="xz-card" lang="zh-CN" id="__ROOT__">
@@ -92,7 +149,7 @@ __CARD_CSS__
         <small data-hint>输入 @ 选择参考图</small>
       </div>
       <table aria-label="本集分镜">
-        <thead><tr><th>镜号</th><th class="refs">参考图</th><th>分镜提示词</th></tr></thead>
+        <thead><tr><th class="refs">参考图</th><th>分镜提示词</th></tr></thead>
         <tbody></tbody>
       </table>
       <p data-status role="status"></p>
@@ -108,6 +165,31 @@ __CARD_CSS__
   <dialog>
     <header><b></b><button class="btn" type="button" aria-label="关闭大图">×</button></header>
     <img alt="">
+  </dialog>
+  <dialog data-library aria-label="项目图库">
+    <header>
+      <h3></h3>
+      <button class="btn" type="button" aria-label="关闭图库">×</button>
+    </header>
+    <div class="search">
+      <input type="search" aria-label="搜索项目图库">
+      <button class="btn" data-restore type="button">恢复原图</button>
+    </div>
+    <div class="results"></div>
+    <div class="shared"></div>
+  </dialog>
+  <dialog data-local-upload aria-label="添加本地图片">
+    <h3>添加本地图片</h3>
+    <p data-local-scope></p>
+    <p data-local-edits></p>
+    <label>图片名称（选填）
+      <input type="text" autocomplete="off" placeholder="留空自动命名">
+    </label>
+    <p class="warning" role="alert"></p>
+    <div class="local-actions">
+      <button type="button" class="btn" data-local-cancel>取消</button>
+      <button type="button" class="btn primary" data-local-confirm>选图并保存</button>
+    </div>
   </dialog>
   __PICTURES__
 </section>
@@ -156,7 +238,12 @@ __STUDIO__
     status.textContent='本集暂无分镜。';
     return;
   }
-  const hasRefs=data.shots.some(s=>s.refs.length);
+  const hasRefs=data.can_edit_references||data.can_upload_reference||data.shots.some(s=>s.refs.length);
+  if(data.can_edit_references){
+    const hint=get('[data-hint]');
+    hint.textContent=data.supports_reference_edit?'选图仅修改当前分镜 · 输入 @ 引用图片':'选图仅可预览，保存需更新 Open';
+    hint.classList.toggle('warning',!data.supports_reference_edit);
+  }
   if(!hasRefs)get('th.refs').remove();
   const pictures=get('template').content,dialog=get('dialog');
   get('dialog button').onclick=()=>dialog.close();
@@ -167,51 +254,30 @@ __STUDIO__
     parent.append(el);
     return el;
   }
-  function showRefs(row,refs){
-    const cell=add(row,'td');
-    if(!refs.length){cell.textContent='—';return}
-    const images=add(cell,'div','','images');
-    for(const ref of refs){
-      const fig=add(images,'figure');
-      const thumb=ref.thumb;
-      if(thumb){
-        const button=add(fig,'button');
-        button.type='button';
-        const img=add(button,'img');
-        img.src=thumb.src;img.alt=ref.name;img.loading='lazy';
-        button.onclick=()=>{
-          const large=pictures.querySelector('[data-large="'+ref.number+'"]');
-          get('dialog img').src=(large||thumb).src;
-          get('dialog img').alt=ref.name;
-          get('dialog b').textContent=ref.kind+' · '+ref.name;
-          dialog.showModal();
-        };
-      }else add(fig,'p',ref.missing||'暂无预览','warning');
-      const caption=add(fig,'figcaption');
-      add(caption,'small',ref.kind);
-      add(caption,'span',ref.name);
-    }
-  }
+  __PICKER__
+  for(const ref of library)ref.thumb=pictures.querySelector('[data-thumb="'+ref.number+'"]');
   // Keep ambiguous names out of the menu. A unique binding in this shot takes priority.
   const sameImage=(a,b)=>a.kind===b.kind&&String(a.key)===String(b.key);
   const catalog=new Map();
   for(const s of data.shots)for(const ref of s.refs){
     ref.thumb=pictures.querySelector('[data-thumb="'+ref.number+'"]');
-    if(ref.missing||ref.kind==='上传')continue;
+    if(ref.missing||ref.locked||ref.kind==='上传')continue;
     const old=catalog.get(ref.name);
     if(old===undefined)catalog.set(ref.name,ref);
     else if(old&&!sameImage(old,ref))catalog.set(ref.name,null);
   }
-  function bindings(shot){
-    const result=new Map();
-    for(const ref of shot.refs)result.set(ref.name,result.has(ref.name)?null:ref);
-    for(const [name,ref] of catalog){
-      if(!result.has(name)&&ref&&!shot.refs.some(r=>sameImage(r,ref)))result.set(name,ref);
+  function bindings(item){
+    const refs=item.slots.map(s=>s.current).filter(Boolean);
+    const result=item.choices;
+    result.clear();
+    for(const ref of refs)result.set(ref.name,result.has(ref.name)?null:ref);
+    // An explicit list is authoritative. New @ mentions must then be picked in this shot.
+    if(!item.refsChanged)for(const [name,ref] of catalog){
+      if(!result.has(name)&&ref&&!refs.some(r=>sameImage(r,ref)))result.set(name,ref);
     }
-    return result;
   }
   __MENTIONS__
-  const names=[...new Set(data.shots.flatMap(s=>s.refs.map(ref=>ref.name)))].filter(Boolean).sort((a,b)=>b.length-a.length);
+  const names=[...new Set(data.shots.flatMap(s=>s.refs.map(ref=>ref.name)).concat(library.map(r=>r.name)))].filter(Boolean).sort((a,b)=>b.length-a.length);
   const escaped=names.map(name=>name.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&'));
   const markers=new RegExp('\\{\\{[^{}\\n]+\\}\\}|@\\{([^{}\\n]+)\\}'+
     (escaped.length?'|(?<![a-zA-Z0-9_.+-])@('+escaped.join('|')+')':''),'gu');
@@ -224,10 +290,11 @@ __STUDIO__
   const rows=data.shots.map(s=>{
     shotSelect.add(new Option(s.name,String(s.id)));
     const row=add(get('tbody'),'tr');
-    add(row,'td',s.name);
-    if(hasRefs)showRefs(row,s.refs);
+    row.setAttribute('aria-label',s.name);
+    const choices=new Map();
+    const item={row,shot:s,choices,cell:hasRefs?add(row,'td','','ref-groups'):null};
+    resetReferences(item);
     const cell=add(row,'td');
-    const choices=bindings(s);
     if(s.note){
       add(cell,'p','','prompt').append(promptFragment(s.prompt||'暂无提示词',choices));
       add(cell,'p',s.note,'warning');
@@ -240,7 +307,7 @@ __STUDIO__
     field.setAttribute('aria-multiline','true');
     field.setAttribute('aria-label',s.name+' 分镜提示词');
     field.spellcheck=false;field.contentEditable='true';
-    const item={row,field,note,shot:s,choices};
+    Object.assign(item,{field,note});
     bindEditor(item);
     return item;
   });
@@ -255,22 +322,30 @@ __STUDIO__
   get('footer').prepend(get('[aria-label="列表分页"]'));
   pager(rows.map(r=>r.row));
   shotSelect.onchange=()=>pager.goTo(shotSelect.selectedIndex+1);
-  const changed=()=>editors.filter(r=>r.value!==r.shot.prompt);
+  const changed=()=>editors.filter(r=>r.refsChanged||r.removedUploads.length||r.value!==r.shot.prompt);
+  function collectChanges(){
+    return changed().map(item=>{
+      const change={id:item.shot.id,revision:item.shot.revision,prompt:item.value};
+      if(item.refsChanged)change.references=referenceChanges(item);
+      if(item.removedUploads.length)change.remove_uploads=item.removedUploads;
+      return change;
+    });
+  }
   function update(){
     fallback.hidden=true;
     const dirty=changed();
     const invalid=[];
     let pending=false;
-    for(const {field,note,value,shot,choices,menu} of editors){
+    for(const {field,note,value,shot,choices,menu,refsChanged,removedUploads} of editors){
       let error='';
-      if(value!==shot.prompt){
+      if(refsChanged||removedUploads.length||value!==shot.prompt){
         const rest=value.replace(token,'');
         if(!value.trim())error='提示词不能为空';
         else if(/\{\{|\}\}|<<|>>|\[\[|\]\]|(^|[^a-zA-Z0-9_.+-])@/u.test(rest))error='请用 @ 选择有效的参考图';
         else for(const [,name] of value.matchAll(token)){
           const ref=choices.get(name);
           if(!ref||(ref.missing&&!shot.prompt.includes('{{'+name+'}}'))){
-            error='无法唯一匹配图片「'+name+'」，请用 @ 重新选择';
+            error=refsChanged?'请先在本镜添加「'+name+'」或移除这处引用':'无法唯一匹配图片「'+name+'」，请用 @ 重新选择';
             break;
           }
         }
@@ -283,24 +358,35 @@ __STUDIO__
     status.textContent=invalid.length?'请检查 '+invalid.join('、')+' 的提示词。':'';
     episode.disabled=sending||!!dirty.length;
     episode.title=dirty.length?'先保存或取消当前集的修改':'';
+    const previewOnly=data.supports_reference_edit===false&&dirty.some(i=>i.refsChanged);
+    if(previewOnly)status.textContent='保存选图需更新 Open。恢复原图后可单独保存提示词。';
     cancel.disabled=sending||!dirty.length;
     save.textContent=dirty.length?'保存（'+dirty.length+'）':'保存';
-    save.disabled=sending||pending||!dirty.length||!!invalid.length;
+    save.disabled=sending||previewOnly||pending||!dirty.length||!!invalid.length;
   }
   cancel.onclick=()=>{
-    for(const item of changed())item.reset();
+    for(const item of editors){
+      const resetImages=item.refsChanged||item.slots.some(s=>!s.current);
+      if(resetImages)resetReferences(item);
+      if(resetImages||item.value!==item.shot.prompt)item.reset();
+    }
     update();
   };
-  save.onclick=async()=>{
-    if(sending||save.disabled)return;
-    const changes=changed().map(({shot,value})=>({id:shot.id,revision:shot.revision,prompt:value}));
+  async function submitEdits(title,body,feedback){
     sending=true;
-    cancel.disabled=save.disabled=true;
-    for(const {field} of editors)field.inert=true;
-    const sent=await send('确认保存分镜提示词',{changes},'已发送修改，保存结果请看对话中返回的分镜卡。');
+    episode.disabled=cancel.disabled=save.disabled=true;
+    get('table').inert=true;
+    const sent=await send(title,body,feedback);
     sending=false;
-    cancel.disabled=false;save.disabled=sent;
-    for(const {field} of editors)field.inert=false;
+    episode.disabled=!!changed().length;
+    cancel.disabled=!episode.disabled;
+    // The system file chooser can still be cancelled after the card has sent the request.
+    save.disabled=!episode.disabled||(sent&&!body.shot_id);
+    get('table').inert=false;
+  }
+  save.onclick=()=>{
+    if(sending||save.disabled)return;
+    submitEdits('确认保存分镜提示词',{changes:collectChanges()},'已发送修改，保存结果请看对话中返回的分镜卡。');
   };
 })();
 </script>

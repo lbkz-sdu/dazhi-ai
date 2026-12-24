@@ -143,6 +143,17 @@ def download_review(review):
                                "name": asset["name"]})
             asset["image_number"] = numbers[url]
 
+    # Existing references already have originals. Only fetch previews for other project choices.
+    for asset in review.get("library", []):
+        url = asset["image_url"]
+        if url not in numbers:
+            url = asset["thumbnail_url"] or url
+        if url not in numbers:
+            numbers[url] = len(images) + 1
+            images.append({"url": url, "image_number": numbers[url], "media_id": asset["media_id"],
+                           "name": asset["name"]})
+        asset["image_number"] = numbers[url]
+
     result = {"code": 200, "message": "分镜参考图清单", "data": review, "media_view": {"images": images}}
     try:
         download = download_images(result)["data"]
@@ -153,6 +164,8 @@ def download_review(review):
     for shot in review["shots"]:
         for asset in shot["assets"]:
             asset["local_path"] = paths.get(asset.get("image_number"), "")
+    for asset in review.get("library", []):
+        asset["local_path"] = paths.get(asset["image_number"], "")
     return result, numbers
 
 
