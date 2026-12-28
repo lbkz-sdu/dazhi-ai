@@ -6,9 +6,9 @@
 <title>小吱 AI · 本地插件登录</title>
 <style>
 $css
-.xz-card .login-card { margin:auto;width:min(100%,420px);border-radius:calc(var(--radius)*1.3);padding:clamp(22px,5cqw,38px) }
+.xz-card .login-card { margin:auto;width:min(100%,420px);border-radius:calc(var(--radius)*1.3);max-width:100%;padding:clamp(18px,5cqw,32px) }
 .login-card header { margin-bottom:28px }
-.login-card h1 { font-size:1.8em;letter-spacing:-.03em;margin:24px 0 6px }
+.login-card h1 { font-size:1.65em;letter-spacing:-.03em;margin:24px 0 6px }
 .login-card header p { color:var(--ink-soft) }
 .login-card form { display:grid;gap:18px }
 .login-card .password { margin-top:7px;position:relative;display:flex;align-items:center }
@@ -17,12 +17,18 @@ $css
 .login-card .eye[aria-pressed=false] .slash { display:none }
 .login-card.finished :is(form,header p) { display:none }
 .login-card .actions { display:grid;grid-template-columns:2fr 1fr;padding:0;border:0;margin-top:8px }
-.login-card .status:not(:empty) { padding-bottom:16px }
+.login-card .status:not(:empty) { padding-bottom:16px;color:var(--warn) }
+.login-card .actions .btn {padding-inline:10px}
+@media (max-height:480px) {
+  .login-card header {margin-bottom:10px}
+  .login-card h1 {margin-block:8px 0;font-size:1.35em}
+  .login-card form {gap:10px}
+}
 </style>
 </head>
 <body class="xz-page">
 <main class="xz-card"><div class="login-card $state">
-<header><h1>剧集创作，由此开始</h1><p>登录小吱 AI 本地插件</p></header>
+<header><h1>登录小吱</h1><p>使用工作室账号登录本机插件</p></header>
 <p class="status" role="status">$message</p>
 <form method="post">
 <label>账号<input class="account" name="username" placeholder="请输入账号" autocomplete="username" value="$username" required></label>

@@ -10,7 +10,7 @@ __CARD_CSS__
 #__ROOT__ .list-toolbar label {gap:10px}
 #__ROOT__ .list-toolbar select {width:auto;min-height:38px;max-width:240px;padding:7px 12px}
 #__ROOT__ .list-toolbar small {margin-left:auto}
-#__ROOT__ .editor {display:block;width:100%;flex:1 1 auto;height:clamp(300px,55cqw,470px);min-height:220px;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;background:var(--glass-edge);border:1px solid var(--line-strong);border-radius:8px;padding:10px 13px;line-height:1.85;user-select:text}
+#__ROOT__ .editor {display:block;width:100%;flex:1 1 auto;height:clamp(250px,40cqw,390px);min-height:180px;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;background:var(--glass-edge);border:1px solid var(--line-strong);border-radius:8px;padding:10px 13px;line-height:1.85;user-select:text}
 #__ROOT__ .editor:hover {border-color:var(--accent)}
 #__ROOT__ .editor:focus {outline:2px solid var(--accent);outline-offset:2px}
 #__ROOT__ .editor[aria-invalid=true] {border-color:var(--danger)}
@@ -40,7 +40,7 @@ __CARD_CSS__
 }
 #__ROOT__ .choice-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #__ROOT__ .choices p {color:var(--muted);margin:6px}
-/* Keep the same two tracks in the chat card and its wider browser view. */
+/* 宽屏左右对照，紧凑窗口在同一镜头内改成上下排列。 */
 #__ROOT__ table,#__ROOT__ thead,#__ROOT__ tbody {display:block}
 #__ROOT__ thead {position:static;clip-path:none;width:auto;height:auto}
 #__ROOT__ tr {display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:0;border:0}
@@ -110,7 +110,7 @@ __CARD_CSS__
 #__ROOT__ [data-local-upload] .warning {color:var(--warn)}
 #__ROOT__ .panel {gap:12px}
 @container (max-width:730px) {
-  #__ROOT__ .panel {padding:14px}
+  #__ROOT__ .panel {padding:0}
   #__ROOT__ .context {width:auto;max-width:45%;padding-inline:0}
   #__ROOT__ tr > :is(td,th) {padding:10px}
 }
@@ -126,15 +126,51 @@ __CARD_CSS__
   #__ROOT__ .list-toolbar small {grid-column:1/-1;margin:0}
   #__ROOT__ .topbar {gap:8px;padding:10px}
   #__ROOT__ .btn {padding:5px 10px;font-size:13px}
-  #__ROOT__ .topbar h3 {white-space:nowrap}
-  #__ROOT__ .panel {padding:8px}
-  #__ROOT__ table:has(.refs) tr {grid-template-columns:36% minmax(0,1fr)}
+  #__ROOT__ .topbar h3 {white-space:normal}
   #__ROOT__ tr > :is(td,th) {padding:6px}
   #__ROOT__ .editor {padding:7px 8px;line-height:1.7}
-  #__ROOT__ .mention > span {max-width:calc(100% - 48px)}
+  #__ROOT__ .mention > span {max-width:min(13em,50cqw)}
   #__ROOT__ .group-title {flex-wrap:wrap;gap:2px}
   #__ROOT__ .group-title button {padding:2px 4px;font-size:12px}
   #__ROOT__ .btn.local-image {padding:5px 2px;font-size:12px}
+}
+#__ROOT__ footer {background:var(--canvas)}
+#__ROOT__ .list-toolbar select {min-height:44px}
+#__ROOT__ .editor {font-size:1.08em;background:var(--canvas);padding:12px}
+#__ROOT__ .image-nav button {min-height:34px;width:34px}
+#__ROOT__ .group-title button {min-height:34px}
+#__ROOT__ .remove-image {width:30px;height:30px}
+#__ROOT__ .topbar {background:var(--canvas)}
+#__ROOT__ .ref-groups {background:#18181e}
+#__ROOT__ .images .zoom img {object-fit:contain;height:auto;max-height:155px}
+@container (max-width:630px) {
+  #__ROOT__ .topbar {position:static;padding:0 0 10px}
+  #__ROOT__ .context {max-width:100%;padding-left:37px}
+  #__ROOT__ table:has(.refs) tr {grid-template-columns:minmax(0,1fr)}
+  #__ROOT__ tr > :first-child:not(:last-child) {border-right:0}
+  #__ROOT__ thead {position:absolute;clip-path:inset(50%);width:100%;height:1px;overflow:hidden}
+  #__ROOT__ tbody tr > td {padding:11px}
+  #__ROOT__ tbody td:last-child::before {content:"分镜提示词";display:block;font-weight:600;margin-bottom:7px}
+  #__ROOT__ .ref-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8em),1fr));gap:10px}
+  #__ROOT__ .ref-group+.ref-group {margin:0;padding:0;border:0}
+  #__ROOT__ .group-title {gap:4px;flex-wrap:wrap}
+  #__ROOT__ .local-image {margin-top:0;min-height:44px}
+  #__ROOT__ .editor {flex:none;height:clamp(160px,25dvh,215px);min-height:140px;padding:10px;font-size:16px}
+  #__ROOT__ .tools {flex:1 1 100%}
+  #__ROOT__ .tools button {flex:1}
+  #__ROOT__ .tools [data-save] {flex:2}
+  #__ROOT__ .choices button {min-height:40px}
+  #__ROOT__ .image-nav button {min-height:40px}
+  #__ROOT__ .group-title button,#__ROOT__ .gallery figure .btn {min-height:44px}
+  #__ROOT__ .images figure:only-child .zoom img {max-height:120px}
+  #__ROOT__ .remove-image {top:1px;right:1px;width:28px;height:28px}
+  #__ROOT__ .btn.local-image, #__ROOT__ .group-title button {font-size:13px}
+  #__ROOT__ .list-toolbar small {margin:0}
+  #__ROOT__ footer {position:static}
+}
+@media (max-height:480px) {
+  #__ROOT__ .topbar,#__ROOT__ footer {position:static}
+  #__ROOT__ [data-library][open] {max-height:96dvh;padding:10px;gap:7px}
 }
 </style>
 <section class="xz-card" lang="zh-CN" id="__ROOT__">

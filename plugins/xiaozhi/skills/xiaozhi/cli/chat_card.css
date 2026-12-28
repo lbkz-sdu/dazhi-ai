@@ -1,4 +1,4 @@
-/* 小吱工作室 · dark glass surfaces, pink navigation and pink-to-cyan actions */
+/* 小吱工作室 · 内嵌与独立卡片共用的主题、表单、列表和断点。 */
 @property --glow {
   syntax: "<number>";
   inherits: true;
@@ -6,29 +6,29 @@
 }
 .xz-card {
   color-scheme: dark;
-  --canvas: #0b0b0d;
+  --canvas: #111115;
   --ink: #fff;
   --ink-soft: #d4d4d8;
   --muted: #aaaab5;
   --faint: #9595a1;
   --line: #36363b;
   --line-strong: #48484f;
-  --accent: #ff60ac;
+  --accent: #ff79bb;
   --accent-soft: rgba(236, 72, 153, .13);
-  --gradient: linear-gradient(110deg, #b31b65, #7743a2 45%, #006979);
+  --gradient: linear-gradient(110deg, #bc286e, #a82b69);
   --good: #4cdda7;
   --warn: #fac774;
   --danger: #ff8993;
-  --glass: #19191c;
-  --glass-strong: #262629;
-  --glass-edge: #27272b;
+  --glass: #1b1b21;
+  --glass-strong: #24242c;
+  --glass-edge: #15151b;
   --blur: blur(20px) saturate(130%);
   --shadow: 0 4px 14px rgba(0,0,0,.18);
   --shadow-lift: 0 8px 24px rgba(0,0,0,.32);
   --radius: 14px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   font:
-    15px/1.55 -apple-system,
+    .875rem/1.55 -apple-system,
     "SF Pro Text",
     "PingFang SC",
     "Hiragino Sans GB",
@@ -38,13 +38,13 @@
 }
 
 /* Cards also run side by side inside chat. Keep the canvas and resets local. */
-body.xz-page { margin:0; }
+body.xz-page { margin:0;background:#111115; }
 .xz-card {
   position:relative;
   isolation:isolate;
   container-type:inline-size;
   width:100%;
-  padding:clamp(12px, 3vw, 32px);
+  padding:clamp(14px, 3vw, 24px);
   color:var(--ink);
   -webkit-text-fill-color:currentColor;
   background:var(--canvas);
@@ -54,7 +54,7 @@ body.xz-page { margin:0; }
   font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased;
 }
-.xz-page > .xz-card { min-height:100dvh; border-radius:0; display:grid; align-content:safe center; grid-template-columns:minmax(0,1fr); }
+.xz-page > .xz-card { min-height:100dvh; padding:max(clamp(14px,3vw,24px),env(safe-area-inset-top)) max(clamp(14px,3vw,24px),env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(clamp(14px,3vw,24px),env(safe-area-inset-left)); border-radius:0; display:grid; align-content:safe center; grid-template-columns:minmax(0,1fr); }
 .xz-card, .xz-card * { box-sizing:border-box; min-width:0; }
 .xz-card :is(.panel,.metric,.sidebar,.topbar,.login-card,dialog) {
   position:relative;
@@ -93,12 +93,13 @@ body.xz-page { margin:0; }
   justify-content:center;
   gap:8px;
   padding:8px 18px;
-  border-radius:calc(var(--radius)*.6);
+  border-radius:10px;
   border:1px solid var(--line-strong);
   background:var(--glass-strong);
   font-size:.95em;
   font-weight:600;
-  white-space:nowrap;
+  white-space:normal;
+  line-height:1.45;
   transition:filter .2s,transform .2s var(--ease),border-color .2s;
 }
 .xz-card .btn:enabled:hover { filter:brightness(1.16);border-color:var(--muted) }
@@ -143,17 +144,21 @@ body.xz-page { margin:0; }
 .xz-card .compact { max-width:780px }
 .xz-card .topbar,.xz-card .list-toolbar,.xz-card .actions,.xz-card .xiaozhi-picker-actions,
 .xz-card [aria-label="列表分页"] { display:flex;align-items:center;gap:10px;flex-wrap:wrap }
-.xz-card .topbar { padding:10px 18px 10px 12px;border-radius:var(--radius);gap:12px }
+.xz-card .topbar {
+  border:none;border-bottom:1px solid var(--line);box-shadow:none;background:var(--canvas);
+  padding:0 0 14px;border-radius:0;gap:12px;backdrop-filter:none;
+}
+.xz-card .topbar::before,.xz-card .topbar::after {display:none}
 .xz-card .brand { display:flex;align-items:center;gap:9px;white-space:nowrap;font-weight:700;letter-spacing:-.02em }
-.xz-card .brand-mark { width:36px;height:36px;display:grid;place-items:center;background:#ec4899;color:var(--ink);font-size:1.32em;border-radius:calc(var(--radius)/2);box-shadow:var(--shadow) }
-.xz-card .brand-title { font-size:1.2em;background:linear-gradient(105deg,#d3acdb,#9454ff);background-clip:text;color:transparent }
+.xz-card .brand-mark { width:29px;height:29px;display:grid;place-items:center;background:#ed4397;color:var(--ink);font-size:1.14em;border-radius:calc(var(--radius)/2);box-shadow:var(--shadow) }
+.xz-card .brand-title { font-size:1em;color:#e4dfe9 }
 .xz-card input::placeholder,.xz-card textarea::placeholder { color:var(--faint);opacity:1 }
 .xz-card option { background:var(--glass-strong);color:var(--ink) }
-.xz-card .topbar :is(h1,h2,h3) { font-size:1.2em;letter-spacing:-.02em;line-height:1.35;border-left:1px solid var(--line-strong);padding-left:14px;flex:1 }
+.xz-card .topbar :is(h1,h2,h3) { font-size:1.24em;letter-spacing:.01em;line-height:1.4;border-left:1px solid var(--line-strong);padding-left:14px;flex:1 }
 .xz-card :is(.context,small,.meta,[role=status],output,[aria-label="列表分页"]) { font-size:.9em;color:var(--ink-soft) }
-.xz-card .context { max-width:55%;white-space:pre-wrap }
-.xz-card .panel,.xz-card .metric,.xz-card .sidebar,.xz-card dialog { border-radius:var(--radius);padding:clamp(16px,3cqw,28px) }
-.xz-card .panel { display:grid;gap:20px;align-content:start;grid-template-columns:minmax(0,1fr) }
+.xz-card .context { max-width:48%;white-space:pre-wrap;color:#c0bfce;font-size:.95em }
+.xz-card .panel,.xz-card .metric,.xz-card .sidebar,.xz-card dialog { border-radius:var(--radius);padding:clamp(14px,2.5cqw,22px) }
+.xz-card .panel { display:grid;gap:18px;align-content:start;grid-template-columns:minmax(0,1fr) }
 .xz-card .actions,.xz-card .xiaozhi-picker-actions { border-top:1px solid var(--line);padding-top:18px;justify-content:flex-end }
 .xz-card label,.xz-card .form-label { display:grid;gap:7px;color:var(--ink-soft);font-size:.95em;font-weight:600 }
 .xz-card :is(input,select,textarea) { width:100%;border-radius:calc(var(--radius)*.54);background:var(--glass-edge);border:1px solid var(--line-strong);padding:10px 13px;font-weight:400;color:var(--ink) }
@@ -161,7 +166,7 @@ body.xz-page { margin:0; }
 .xz-card select { cursor:pointer;text-overflow:ellipsis }
 .xz-card :is(select,input):disabled { opacity:.65 }
 .xz-card :is(.viz-controls,.generation-fields,.row) { display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16em),1fr)) }
-.xz-card .generation-fields { grid-template-columns:2fr 1fr 1fr }
+.xz-card .generation-fields { grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) }
 .xz-card .generation-fields.video { grid-template-columns:repeat(3,minmax(0,1fr)) }
 .xz-card .video .model-field { grid-column:1/-1 }
 .xz-card .generation-fields input { margin-top:8px }
@@ -224,13 +229,13 @@ body.xz-page { margin:0; }
 }
 @container (max-width:1100px) {
   .xz-card .sidebar { justify-self:start }
-  .xz-card .topbar:has(input) label { width:min(100%,15em) }
+  .xz-card .topbar:has(input) label { width:min(100%,16em) }
 }
 @container (max-width:730px) {
   .xz-card .generation-fields:not(.video) { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .xz-card .model-field { grid-column:1/-1 }
-  .xz-card .context { max-width:100%;width:100%;padding-inline:6px }
-  .xz-card .generation-fields.video { grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr)) }
+  .xz-card .context { max-width:46%;padding:0 }
+  .xz-card .generation-fields.video { grid-template-columns:repeat(3,minmax(0,1fr)) }
   .xz-card .topbar { gap:8px }
   .xz-card .brand-title {font-size:1em}
   .xz-card .topbar :is(h1,h2,h3) { font-size:1.08em;padding-left:10px }
@@ -263,10 +268,101 @@ body.xz-page { margin:0; }
   .xz-card tbody tr { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px;border-bottom:1px solid var(--line-strong) }
   .xz-card tbody tr :is(th,td) { padding:0;border:0;display:block }
   .xz-card tbody :is(th,td):not([colspan])::before { content:attr(data-field);display:block;margin-bottom:3px }
-  .xz-card tbody tr :is([colspan],[data-field*="提示词"],[data-field="预览"],[data-field="任务key"]) { grid-column:1/-1 }
+  .xz-card tbody tr :is([colspan],[data-field*="提示词"],[data-field="预览"],[data-field="任务批次"]) { grid-column:1/-1 }
 }
 .xz-card video { display:block;width:100%;max-height:72vh;background:var(--canvas);border-radius:calc(var(--radius)*.6) }
-.xz-card .topbar input { border-radius:calc(var(--radius)*.6);padding-inline:16px }
+.xz-card .topbar input { padding-inline:14px }
 @container (max-width:730px) {
-  .xz-card .topbar:has(input) label { width:100% }
+  .xz-card .topbar:has(input) label { width:min(100%,14em) }
 }
+
+/* 在聊天列内减少嵌套边框。表单、表格和菜单保留各自的语义及键盘顺序。 */
+.xz-card .shell { grid-template-columns:minmax(0,1fr) }
+.xz-card .panel:has(table),.xz-card .shell:has(.panels)>.panel,.xz-audio .panel {
+  padding:0;background:transparent;border:0;box-shadow:none;backdrop-filter:none;
+}
+.xz-card .panel:has(table)::before,.xz-card .panel:has(table)::after { display:none }
+.xz-card .list-toolbar h3 { font-size:1.09em }
+.xz-card .list-toolbar input { width:min(100%,17em) }
+.xz-card .topbar label { flex:0 1 15em }
+.xz-card .topbar input { width:100% }
+.xz-card :is(input,select,textarea) { scroll-margin-block:70px;line-height:1.45 }
+.xz-card .btn.primary:disabled { opacity:1;color:#c9c8d4;background:#32323b }
+.xz-card .btn[data-confirmed] { color:#f2f1f6;background:#494954 }
+.xz-card :is(.status,[role=alert]):empty { display:none }
+.xz-card .prompt-detail summary { padding:0;line-height:1.6;white-space:pre-wrap }
+.xz-card .prompt-detail summary :is(.expand,.collapse) { color:#ff9dcc;text-decoration:none;margin-top:5px }
+.xz-card .pill {white-space:normal}
+.xz-card :is(th,td) {padding:12px clamp(9px,1.2cqw,14px)}
+.xz-card [aria-label="列表分页"] { gap:8px;flex-wrap:wrap }
+.xz-card .sidebar { padding:4px;background:var(--glass);border-color:var(--line);box-shadow:none }
+.xz-card .sidebar button { border-radius:9px;gap:7px;padding:8px 14px }
+.xz-card .sidebar button[aria-current] {background:#3d2435;color:#ffa3d0;border-color:#79435e}
+.xz-card .sidebar svg {width:17px;height:17px}
+/* 输出卡以状态和可核对的字段为主，保留完整的长名称和批次。 */
+.xz-result .pill.accepted {background:#1c3043;color:#94d4ff}
+.xz-result .pill.accepted::before {content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.xz-result .result-bar,.xz-result article {display:flex;align-items:center;gap:14px;justify-content:space-between}
+.xz-result .result-bar input {width:min(60%,17em)}
+.xz-result .result-rows {background:var(--glass);border-radius:14px;border:1px solid var(--line);padding:0 18px}
+.xz-result .result-rows:empty,.xz-result .result-rows:not(:has(> :not([hidden]))) {display:none}
+.xz-result .result-rows> :not([hidden]) ~ :not([hidden]) {border-top:1px solid var(--line)}
+.xz-result article,.xz-result .result-rows>p,.xz-result .result-rows>details {padding:15px 0}
+.xz-result h4 {font-size:1.06em;font-weight:640}
+.xz-result article p {font-size:.95em;color:#c4c4d1;margin-top:4px}
+.xz-result .result-rows>dl,.xz-result article dl {display:grid;align-items:baseline;grid-template-columns:max-content 1fr;gap:12px 20px;margin:0}
+.xz-result .result-rows>dl {padding:18px 0}
+.xz-result dt {color:var(--muted);font-size:.94em}
+.xz-result dd {margin:0;font-weight:550}
+.xz-result article dl {grid-template-columns:max-content minmax(0,1fr);gap:3px 12px;font-size:.94em}
+.xz-result article dd {text-align:right}
+.xz-result .result-rows>[hidden] {display:none}
+.xz-result [aria-label="列表分页"] {margin:0}
+.xz-result .result-bar:has(input) .pill {background:transparent;padding:0;color:var(--muted)}
+.xz-result .result-rows:has(article) .prompt {line-height:1.8}
+@container (max-width:730px) {
+  .xz-card .panel:has(table) {gap:12px}
+  .xz-card tbody tr {gap:10px 16px;background:var(--glass)}
+  .xz-card tbody tr:last-child {border-bottom:1px solid var(--line)}
+  .xz-card tbody tr :is(th,td):not([colspan])::before {font-weight:500;margin-bottom:4px}
+  .xz-card .list-toolbar {gap:8px;margin-bottom:10px}
+  .xz-card .list-toolbar label {flex:0 1 18em}
+}
+@container (max-width:570px) {
+  .xz-card .topbar .brand-title {display:none}
+  .xz-card .topbar :is(h1,h2,h3) {border:0;padding-left:0;font-size:1.16em}
+  .xz-card .topbar .context {flex-basis:100%;max-width:100%;padding-left:37px}
+  .xz-card .topbar:has(input) label {width:100%;flex-basis:100%}
+  .xz-card .topbar {padding-bottom:12px}
+  .xz-card .actions,.xz-card .xiaozhi-picker-actions {gap:8px;padding-top:13px}
+  .xz-card :is(.actions,.xiaozhi-picker-actions)>.btn {flex:1 1 5em;padding-inline:10px}
+  .xz-card :is(.actions,.xiaozhi-picker-actions)>.btn.primary {flex-grow:2}
+  .xz-card .list-toolbar label {flex:1 1 12em}
+  .xz-card .list-toolbar input {flex:1}
+  .xz-card .generation-fields,.xz-card .viz-controls,.xz-card .row {gap:13px 10px}
+  .xz-card .generation-fields.video {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .xz-card .generation-fields.video>div:last-child {grid-column:1/-1}
+  .xz-card .sidebar {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:100%}
+  .xz-card .sidebar button {justify-content:center;padding:6px 3px;gap:4px}
+  .xz-card :is(.sidebar svg,.hide-mobile) {display:none}
+  .xz-card :is(input,textarea) {font-size:max(1em,16px)}
+  .xz-result article {align-items:start;flex-direction:column;gap:7px}
+  .xz-result article dl {display:flex;flex-wrap:wrap;gap:4px 9px}
+  .xz-result article dd {text-align:left}
+  .xz-result .result-rows {padding:0 14px}
+  .xz-result .result-rows>dl {gap:9px 12px}
+}
+@container (max-width:345px) {
+  .xz-card .generation-fields,.xz-card .generation-fields.video {grid-template-columns:minmax(0,1fr)}
+  .xz-card .list-toolbar label {flex-basis:100%}
+  .xz-card [aria-label="列表分页"] .btn {padding-inline:10px}
+}
+@media (max-height:480px) {
+  .xz-page > .xz-card {align-content:start}
+  .xz-card dialog {max-height:90dvh;overflow:auto}
+}
+
+.xz-card .context-note,.xz-card .reference-summary p {color:#c8c8d6;line-height:1.8}
+.xz-card .reference-summary h4 {font-size:1em;margin-bottom:7px}
+.xz-card .reference-summary p {background:#141419;border-left:3px solid var(--accent);font-size:.96em}
+.xz-card .panel>video {aspect-ratio:16/9;object-fit:contain}

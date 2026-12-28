@@ -1,18 +1,25 @@
 <style>
 __CARD_CSS__
-.appearance-picker .panels { display:grid;grid-template-columns:1fr 2fr;gap:20px }
-.appearance-picker .tiles { display:grid;gap:10px;padding:3px }
-.appearance-picker [data-images] { grid-template-columns:repeat(auto-fit,minmax(min(100%,12em),1fr)) }
-.appearance-picker button.tile { background:var(--glass-strong);text-align:left;white-space:normal;padding:10px;border-radius:calc(var(--radius)*.65);font-size:.92em }
-.appearance-picker button.tile[aria-current] { border-color:var(--accent);background:var(--accent-soft);box-shadow:none }
+.appearance-picker .panels { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:20px }
+.appearance-picker .tiles { display:grid;gap:10px;padding:3px;align-content:start }
+.appearance-picker [data-images] { grid-template-columns:repeat(auto-fit,minmax(min(100%,13.5em),1fr)) }
+.appearance-picker button.tile { border:1px solid var(--line);background:var(--glass);line-height:1.5;text-align:left;white-space:normal;padding:10px;border-radius:calc(var(--radius)*.65);font-size:.92em }
+.appearance-picker button.tile[aria-current] { color:#ffaad0;border-color:#a5597c;background:#352030;box-shadow:none }
 .appearance-picker [data-images] .tile { flex-direction:column;align-items:start }
 .appearance-picker img { width:56px;height:52px;object-fit:contain;border-radius:calc(var(--radius)*.35) }
-.appearance-picker [data-images] img { width:100%;height:134px }
+.appearance-picker [data-images] img { width:100%;height:auto;aspect-ratio:16/10;background:var(--glass-edge) }
 .appearance-picker footer.actions { align-items:end;gap:16px }
 .appearance-picker footer label { flex:1 1 14em }
-@container (max-width:730px) {
-  .appearance-picker .panels { grid-template-columns:1fr }
-  .appearance-picker [data-roles] { grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr)) }
+.appearance-picker .panels>div { min-width:0 }
+.appearance-picker [data-roles] img {border-radius:8px;object-fit:cover;object-position:center}
+@container (max-width:640px) {
+  .appearance-picker .panels {grid-template-columns:1fr;gap:12px}
+  .appearance-picker .panels .tiles {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .appearance-picker [data-roles] img {width:36px;height:36px}
+  .appearance-picker button.tile {gap:6px;padding:8px}
+  .appearance-picker footer.actions {gap:10px}
+  .appearance-picker footer label {flex:1 1 46%}
+  .appearance-picker footer .btn {flex-basis:100%}
 }
 </style>
 <section class="appearance-picker xz-card" lang="zh-CN">
@@ -50,7 +57,8 @@ __STUDIO__
     delete bind.dataset.confirmed;
     status.textContent = '';
     bind.disabled = !(selected && target.value && label.value.trim());
-    get('[data-summary]').textContent = selected ? '已选图 ' + selected.image_number + ' · ' + source.name + ' / ' + selected.label + ' · media_id ' + selected.media_id : '';
+    const selectedName = selected?.label || '形象';
+    get('[data-summary]').textContent = selected ? '已选图 ' + selected.image_number + ' · ' + (selectedName.startsWith(source.name) ? selectedName : source.name + ' / ' + selectedName) : '';
   }
   function tile(parent, name, url, active, click) {
     const button = document.createElement('button');
@@ -75,7 +83,7 @@ __STUDIO__
     if (!source || !source.images.length) images.textContent = '暂无可选图片';
     for (const item of source?.images || []) {
       const number = item.image_number ? '图 ' + item.image_number + ' · ' : '';
-      tile(images, number + (item.label || '形象') + ' · media_id ' + item.media_id, item.thumbnail_url, item === selected, () => {
+      tile(images, number + (item.label || '形象'), item.thumbnail_url, item === selected, () => {
         selected = item; showImages(); refresh();
       });
       images.lastChild.disabled = !item.selectable || !item.media_url;
@@ -105,7 +113,7 @@ __STUDIO__
     outfits.replaceChildren();
     const role = data.characters.find(r => String(r.character_id) === target.value);
     const prefix = role?.name + '-';
-    const labels = (role?.images || []).map(i => i.label).filter(v => v.startsWith(prefix));
+    const labels = (role?.images || []).map(i => i.label).filter(v => v?.startsWith(prefix));
     for (const value of new Set(labels)) outfits.append(new Option(value.slice(prefix.length)));
     refresh();
   };

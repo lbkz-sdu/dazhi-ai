@@ -84,6 +84,8 @@ def parse(commands):
             subparsers[group] = groups.add_parser(group).add_subparsers(dest="action", required=True)
         command = subparsers[group].add_parser(action, help=spec["summary"], description=spec["summary"])
         command.add_argument("--input", metavar="@FILE", help="JSON object from @file, @- (stdin), or inline JSON")
+        if spec.get("result_card"):
+            command.add_argument("--result-card", type=Path, metavar="DIR", help="额外生成只读结果卡，原命令按原规则执行")
         if group == "final":
             from final_commands import options
             options(command, spec, read_json)
@@ -636,6 +638,10 @@ def cli_commands():
     storyboard_cli.register(commands)
     from final_commands import register
     register(commands)
+    from result_card import TITLES as result_titles
+    for name in result_titles:
+        if name in commands:
+            commands[name]["result_card"] = True
     return commands
 
 
@@ -848,6 +854,10 @@ def visible_commands(commands):
     # Local aliases and composite commands require all of their server commands.
     visible = {name: spec for name, spec in commands.items()
                if all(source in allowed for source in spec.get("sources", [name]))}
+    # 旧服务依然可以读取原片、音频和翻配。只有账号已开放视频目录才请求其批次。
+    if "final folders" in visible and "final video-batches" in allowed:
+        base = visible["final folders"]
+        visible["final folders"] = dict(base, sources=base["sources"] + ["final video-batches"])
     import storyboard_cli
     storyboard_cli.add_asset_upload(visible, commands, allowed, features)
     return visible
@@ -874,11 +884,23 @@ def run():
     image_card = {} if directory else None
     result = execute(available if args.group == "schema" else commands, args, image_card, available)
     if args.group == "feature" and result.get("code") == 200 and isinstance(result.get("data"), list):
-        from final_commands import public_features
+        from final_commands import menu_rows, public_features
         import storyboard_cli
         result["data"] = [dict(f) if isinstance(f, dict) else f for f in result["data"]]
         public_features(result["data"], commands)
+        result["data"] = menu_rows(result["data"])
         storyboard_cli.public_features(result["data"])
+    if getattr(args, "result_card", None) and result.get("code") == 200:
+        # 仅展示已有响应，写入失败时保留业务结果和批次，不重做原操作。
+        from result_card import render
+        try:
+            data = result.get("data")
+            project = data.get("project_id") if isinstance(data, dict) else None
+            project = project or getattr(args, "result_project_id", None) or getattr(args, "project_id", None)
+            label = project_display_name(project, available) if project else ""
+            result["result_card"] = render(target, result, args.result_card, label)
+        except (KeyError, TypeError, ValueError, OSError, AttributeError, OverflowError, RuntimeError, CliError):
+            result["result_card_error"] = "无法生成结果卡，请查看原命令返回内容。"
     if args.group == "final" or commands.get(target, {}).get("storyboard_tool"):
         return result
     data = result.get("data")
@@ -976,6 +998,11 @@ def execute(commands, args, image_card=None, available=None):
             raise CliError(getattr(error, "code", 400), str(error)) from error
     if args.group == "final":
         from final_commands import execute as execute_final
+        if args.action == "folders":
+            spec = dict(available["final folders"], actions=[k.split()[1] for k in available if k.startswith("final ")])
+        elif args.action in ("status", "wait") and "final folders" in available:
+            # 仅已开放目录查询时允许按原片快照解析结果来源，不把目录权限变成查进度的前置条件。
+            spec = dict(spec, sources=spec["sources"] + ["final sources", "final records"])
         session = read_session()
         transport = json.loads(COMMANDS.read_text(encoding="utf-8"))
 
@@ -1016,6 +1043,9 @@ def execute(commands, args, image_card=None, available=None):
     for name, value in params.items():
         if not valid_value(value, spec["args"][name]):
             raise CliError(400, "Invalid parameter: " + name)
+    if getattr(args, "result_card", None):
+        # --input 也支持标准输入，只沿用此次校验通过的参数，不再次读文件。
+        args.result_project_id = params.get("project_id")
     if getattr(args, "reference_file", None) or "reference_uploads" in params:
         if params["library_type"] == 1 and not params.get("ai_media_second_type"):
             raise CliError(400, "请指定 --ai-media-second-type 为完整造型名或头像")
@@ -1266,7 +1296,8 @@ def execute(commands, args, image_card=None, available=None):
 
         result = request(spec, params, session["base_url"], session)
         if result["code"] == 200:
-            search_previews(result["data"], session["base_url"], args.chat_picker, dict(args.local_image or []), card=image_card)
+            search_previews(result["data"], session["base_url"], args.chat_picker, dict(args.local_image or []),
+                            card=image_card, facial=args.action == "search-character-by-facial")
         return result
     if args.group == "asset" and args.action in ("image-list", "character-images"):
         sys.path.insert(0, str(COMMANDS.parent))

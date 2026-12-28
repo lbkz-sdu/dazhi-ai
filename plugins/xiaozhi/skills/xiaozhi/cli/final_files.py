@@ -30,6 +30,28 @@ def digest(path, md5=None):
 
 
 def upload_plan(app, key, p):
+    if key == "watermark-upload":
+        path = Path(p.get("file", "")).expanduser()
+        if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".png":
+            raise ValueError("请用 --file 指定 PNG 水印")
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            header = stream.read(24)
+        if not 57 <= size <= 16 * 1024**2 or header[:16] != bytes.fromhex("89504e470d0a1a0a0000000d49484452"):
+            raise ValueError("PNG 格式无效或超过 16 MiB")
+        w, h = struct.unpack(">II", header[16:])
+        if not (0 < w <= 8192 and 0 < h <= 8192 and w * h <= 16777216):
+            raise ValueError("水印单边最多 8192 像素，总像素不能超过 16777216")
+        return {
+            "items": [
+                dict(
+                    file=path.name,
+                    size=size,
+                    notes=[f"{w} × {h}", "公共水印目录，所有项目可见"],
+                    body=dict(path=str(path.resolve()), sha256=digest(path), watermark=True),
+                )
+            ]
+        }
     audio = key == "audio-upload"
     if bool(p.get("file")) == bool(p.get("dir")):
         raise ValueError("请选择单文件 --file 或文件夹 --dir")
@@ -79,6 +101,7 @@ def upload_plan(app, key, p):
         elif n and not episodes[n] and not p.get("auto_episode") and not versioned:
             row["error"] = "分集不存在，可用 --auto-episode 创建"
         else:
+            row["size"] = path.stat().st_size
             row["body"] = {
                 "path": str(path.resolve()),
                 "sha256": digest(path),
@@ -95,7 +118,8 @@ def upload_plan(app, key, p):
                     continue
                 row.update(
                     version=version,
-                    notes=[folder, "替换本集原片" if old else "新增项目原片", "登记后项目可能进入后期"],
+                    folder_name=folder,
+                    notes=["替换本集原片" if old else "新增项目原片", "登记后项目可能进入后期"],
                 )
                 row["body"]["target"] = dict(
                     version=version,
@@ -115,8 +139,10 @@ def upload(app, body):
     md5 = hashlib.md5()
     if digest(path, md5) != body["sha256"]:
         raise ValueError("文件内容已改变，需重新预览")
-    payload = {"kind": "audio" if body["video_id"] else "video"}
-    if body["video_id"]:
+    payload = {"kind": "audio" if body.get("video_id") else "video"}
+    if body.get("watermark"):
+        payload = {"kind": "watermark"}
+    elif body["video_id"]:
         payload["ai_project_final_video_id"] = body["video_id"]
     elif body["episode"]:
         n = body["episode"]
@@ -126,7 +152,7 @@ def upload(app, body):
         payload["curtain_id"] = body["curtain_id"]
     if "target" in body:
         payload = body["target"]
-    info = metadata(path)
+    info = None if body.get("watermark") else metadata(path)
     signed = app.api(
         "source-sign" if "target" in body else "sign",
         **payload,
@@ -154,6 +180,8 @@ def upload(app, body):
                     raise ValueError("文件上传失败")
     except (OSError, HTTPException) as e:
         raise ValueError("文件直传失败，未登记") from e
+    if body.get("watermark"):
+        return {"watermark_url": signed["url"]}
     body["_registering"] = True
     if "target" in body:
         return app.api("source-save", **payload, upload_token=signed["upload_token"], confirm=True)
@@ -253,6 +281,7 @@ def export_files(rows, p):
             for k in (
                 "id",
                 "version",
+                "folder_name",
                 "project_video_id",
                 "folder",
                 "language",
@@ -272,7 +301,7 @@ def export_files(rows, p):
             continue
         folder = row["folder"]
         title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", row.get("storyboard_alias") or "素材")[:44]
-        category = FOLDERS[folder] if folder != "legacy" else ("成片" if row["is_final"] else "草稿")
+        category = FOLDERS[folder]
         if row.get("version"):
             category = f"第{row['version']}版-{category}"
         if row.get("language"):

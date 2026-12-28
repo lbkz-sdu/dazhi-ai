@@ -167,7 +167,7 @@ def attach_gallery(data, title, headers, rows, directory, link_label="查看图�
         data['markdown'] += f'\n\n[{reference}]: {path}'
 
 
-def search_previews(data, base, directory=None, local_images=None, card=None):
+def search_previews(data, base, directory=None, local_images=None, card=None, *, facial=False):
     rows = data['list']
     card_rows = []
     numbers = count(1)
@@ -187,4 +187,5 @@ def search_previews(data, base, directory=None, local_images=None, card=None):
         values.append(preview)
         lines.append('| ' + ' | '.join(values) + ' |')
     data['markdown'] = '\n'.join(lines) if rows else '没有匹配项'
-    attach_gallery(data, '素材搜索 · 图片详情', headers, card_rows, directory, card=card)
+    title = '角色五官搜索' if facial else '素材库搜索'
+    attach_gallery(data, title, headers, card_rows, directory, card=card)

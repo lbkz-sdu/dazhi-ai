@@ -29,6 +29,7 @@ __CSS__
 .xz-final .f-form{display:grid;gap:8px}
 .xz-final .f-form textarea{width:100%}
 .xz-final .f-line input[type=checkbox]{min-height:20px;width:18px;accent-color:var(--accent)}
+__STUDIO_CSS__
 </style>
 <section class="xz-card xz-final" lang="zh-CN">
 <div class="shell">
@@ -175,6 +176,12 @@ function timeline(parent,v){
     send(b,'预览成片时间轴',{video_id:v.id,mix_version:v.mix_version,original_audio:orig.checked,clips:values});
   });
 }
+// 版本号仅用作选项值。展示时沿用服务端原片目录名，跨目录拼接保留各来源。
+function folderLabel(v){
+  return v.folder_names?.join('、') || v.folder_name || '';
+}
+__STUDIO__
+if(studio())return;
 $('h2').textContent=d.title;
 $('.topbar .pill').textContent=d.project_name;
 const metrics={总数:d.items.length,...d.metrics};
@@ -183,7 +190,7 @@ if(d.skipped)metrics.跳过=d.skipped;
 if(d.planned)metrics.待确认=d.planned;
 for(const [name,n] of Object.entries(metrics))el(el($('.f-metrics'),'div',name,'f-tile'),'b',n.toLocaleString());
 $('.f-alert').textContent=[d.missing?.length?'文件夹缺集：'+d.missing.join('、'):'',
- d.warning,d.next_version?'待上传版本 '+d.next_version+' · '+d.next_folder_name:'',d.batch_id,
+ d.warning,d.batch_id,
  d.zip?'压缩包 '+d.zip:'',d.pending?'任务仍在处理，请按原编号续查':'',
  d.confirm_card?'仅执行预览中可用的 '+d.planned+' 项，筛选不改变执行范围。':'',
  d.action==='apply-bgm'?'只保存时间轴，导出带配乐的视频需另行合成。':'',
@@ -206,16 +213,16 @@ function state(v){
   if(v.skip)return '跳过';
   if(typeof v.state==='string'&&v.batch_id)return ({queued:'排队中',processing:'执行中',submitted:'已提交',failed:'失败',success:'已完成',cancelled:'已取消',running:'正在生成中',unknown:'待核实'})[v.state]||v.state;
   if(v.folder==='source'&&!v.id)return '未绑定';
-  if(v.folder&&v.folder!=='legacy'&&[1,2,3].includes(+v.second_state))return '成功';
+  if(v.folder&&[1,2,3].includes(+v.second_state))return '成功';
   return v.outcome||({0:'排队中',1:'处理中',3:'已完成'}[v.stats])||
     ({'-1':'生成失败',0:'生成中',4:'不可用'}[v.second_state])||
-    (v.body?'待确认':v.is_final?'成片':v.is_final===false?'草稿':v.notes?.length?'需关注':'');
+    (v.body?'待确认':v.notes?.length?'需关注':'');
 }
 function show(v){
   const card=el(list,'article'), head=el(card,'div',undefined,'f-line'), tag=state(v);
   const title=v.storyboard_alias||v.curtain_alias||v.title||v.name||v.file||v.body?.storyboard_alias||'';
   el(head,'strong',[episode(v),title,v.id?'#'+v.id:''].filter(Boolean).join(' · ')||d.title);
-  if(tag)el(head,'span',tag,'pill '+(tag.includes('失败')?'failed':['跳过','草稿','待确认','需关注'].includes(tag)?'draft':'ready'));
+  if(tag)el(head,'span',tag,'pill '+(tag.includes('失败')?'failed':['跳过','待确认','需关注'].includes(tag)?'draft':'ready'));
   if(/^https?:\/\//i.test(v.share_url)){
     const link=el(card,'a','打开分享 · '+v.file_count+' 个文件 '+(v.expires_at||''));link.href=v.share_url;link.target='_blank';link.rel='noopener noreferrer';
   }
@@ -231,9 +238,9 @@ function show(v){
     el(card,'div',label+' '+v.charge.amount+' 积分'+(v.shared_bill?' · 与视频共用账单':v.audios?.length>1?' · 整组计费':''),'f-meta');
   }
   el(card,'p',[folders[v.folder],v.language,v.target_language,v.action,v.index!=null?'序号 '+v.index:'',
-    v.version?'来源版本 '+v.version:'',v.version_id?'版本表 #'+v.version_id:'',v.project_video_id?'原片 #'+v.project_video_id:'',v.resolution,v.duration_ms?v.duration_ms/1000+' 秒':v.duration?v.duration+' 秒':'',
+    folderLabel(v)&&folderLabel(v)!==title?'来源文件夹 · '+folderLabel(v):'',v.project_video_id?'原片 #'+v.project_video_id:'',v.resolution,v.duration_ms?v.duration_ms/1000+' 秒':v.duration?v.duration+' 秒':'',
     v.integral!==undefined?'预扣 '+v.integral+' 积分':'',v.billable_points!=null?'结算 '+v.billable_points+' 积分':'',
-    v.billable_seconds!=null?'计费 '+v.billable_seconds+' 秒':'',v.versions!=null?v.versions+' 个版本':'',
+    v.billable_seconds!=null?'计费 '+v.billable_seconds+' 秒':'',Number.isInteger(v.versions)?v.versions+' 条记录':'',
     v.track_count!=null?v.track_count+' 条音轨':'',v.media_id?'素材 #'+v.media_id:'',v.mark_text,
     v.ai_batch_key].filter(Boolean).join(' · '),'f-meta');
   if(v.file&&title!==v.file)el(card,'p',v.file,'f-meta');
@@ -244,7 +251,7 @@ function show(v){
     const body=v.body;
     if(body.prompt)el(card,'p',body.prompt);
     if(body.create_episode)el(card,'p','将新建分集','f-alert');
-    const {prompt,confirm,sha256,mix_version,...rest}=body;
+    const {prompt,confirm,sha256,mix_version,version,version_id,previous_id,...rest}=body;
     const labels={ai_project_final_video_id:'所属视频',final_episode:'分集编号',final_audio_id:'音频记录',media_id:'素材',audio_id:'音频',
       duration:'目标秒数',audio_config:'音频设置',sample_rate:'采样率',loudness_rate:'音量',pitch_rate:'音调',speech_rate:'语速',
       target_language:'目标语言',dialogue_enhancement:'对白增强',original_audio:'保留原声',start_ms:'起点（毫秒）',clips:'音轨',
@@ -252,7 +259,7 @@ function show(v){
       kind:'类型',id:'记录',audio_media_id:'参考素材',image_media_id:'参考图',dubbing_config:'翻配设置',edits:'修改内容',
       instruction:'指令',search_range:'时段',start_time:'开始秒数',end_time:'结束秒数',output_format:'格式',
       final_mix:'时间轴',glossaries:'术语表',custom_subtitle:'字幕',source:'原文',target:'译文',curtain_id:'分集编号',
-      select_final:'切换分集',curtain_order:'集数',path:'文件路径',video_id:'所属视频',episode:'集数'};
+      folder_name:'文件夹',curtain_order:'集数',path:'文件路径',video_id:'所属视频',episode:'集数'};
     function describe(obj,depth=0){
       return Object.entries(obj).filter(([k,v])=>v!=null&&!['action','create_episode','expected_integral','audio_url','media_url'].includes(k))
       .map(([k,v])=>'  '.repeat(depth)+(Array.isArray(obj)?Number(k)+1:labels[k]||k)+'  '+(typeof v==='object'?'\n'+describe(v,depth+1):typeof v==='boolean'?(v?'是':'否'):v)).join('\n');
@@ -275,24 +282,27 @@ function show(v){
       });
     }
     if(v.folder==='source'&&!v.id&&v.editable)button(line,'关联原片',b=>send(b,'预览绑定上传原片',target(v)));
-    if(v.folder==='legacy'&&!v.is_final&&v.curtain_id)button(line,'设为成片',b=>send(b,'预览设为正式成片',{video_id:v.id}));
     if(d.action==='detail')timeline(card,v);
   }
   for(const t of v.tracks||[])track(card,t);
 }
 let page=0, exportButton;
 const filters=[];
-for(const [label,get] of [['状态',state],['目录',v=>folders[v.folder]],['版本',v=>v.version],['语言',v=>v.language]]){
-  const options=[...new Set(d.items.map(get).filter(Boolean))];
-  if(!options.length)continue;
+for(const [label,get,caption] of [['状态',state],['目录',v=>folders[v.folder]],['来源文件夹',v=>v.version,folderLabel],['语言',v=>v.language]]){
+  const options=new Map();
+  for(const v of d.items){
+    const value=get(v);
+    if(value)options.set(value,caption?caption(v)||'未命名文件夹':value);
+  }
+  if(!options.size)continue;
   const select=el($('.f-filter'),'select');select.setAttribute('aria-label',label);el(select,'option','全部'+label).value='';
-  options.forEach(value=>el(select,'option',value));select.onchange=()=>{page=0;draw()};
+  options.forEach((text,value)=>el(select,'option',text).value=value);select.onchange=()=>{page=0;draw()};
   filters.push(v=>!select.value||String(get(v))===select.value);
 }
 function draw(){
   const term=$('.f-search').value.trim().toLowerCase();
   const items=d.items.filter(v=>filters.every(match=>match(v))
-    &&[episode(v),v.mark_text,v.failure_reason,v.project_video_id,v.title,v.batch_id,v.curtain_order,v.id,v.file,v.storyboard_alias,v.name,v.ai_batch_key,state(v),v.error,v.notes].join(' ').toLowerCase().includes(term));
+    &&[episode(v),folderLabel(v),v.mark_text,v.failure_reason,v.project_video_id,v.title,v.batch_id,v.curtain_order,v.id,v.file,v.storyboard_alias,v.name,v.ai_batch_key,state(v),v.error,v.notes].join(' ').toLowerCase().includes(term));
   list.querySelectorAll('video,audio').forEach(m=>m.pause());
   list.replaceChildren();list.scrollTop=0;
   items.slice(page*5,page*5+5).forEach(show);

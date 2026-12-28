@@ -68,9 +68,12 @@ class Catalog:
             for r in self.raw["video_list"]
             if int(r.get("file_type", 1)) == 1 and int(r["version"]) > 0 and int(r["episode_number"]) > 0
         ]
-        self.versions = {int(r["version_no"]): r for r in self.raw["version_list"]}
+        self.versions = {int(r["version_no"]): dict(r) for r in self.raw["version_list"]}
+        # 封版记录和未封版原片都可能提供目录名。继承的原片路径可能指向旧目录，不能据此猜名称。
         for r in self.uploads:
-            self.versions.setdefault(int(r["version"]), {"folder_name": r.get("folder_name")})
+            meta = self.versions.setdefault(int(r["version"]), {})
+            if not (meta.get("folder_name") or "").strip() and (r.get("folder_name") or "").strip():
+                meta["folder_name"] = r["folder_name"]
         self.rows = []
         self.by_id = {}
         if not load_records:
@@ -90,12 +93,12 @@ class Catalog:
                     id=int(v["id"]) if v else None,
                     folder="source",
                     version=int(row["version"]),
+                    folder_name=self.folder_name(row["version"]),
                     project_video_id=int(row["id"]),
                     source_ref=row["source_ref"],
                     editable=bool(v or row["editable"]),
                     curtain_order=int(row["episode_number"]),
                     second_state=int(v.get("second_state", 1)),
-                    is_final=True,
                     storyboard_alias=v.get("storyboard_alias") or row.get("file_name"),
                     duration=row.get("duration") or v.get("duration"),
                     media_url=v.get("media_url") or row.get("playback_url"),
@@ -127,8 +130,8 @@ class Catalog:
                     v,
                     folder=folder,
                     version=version,
+                    folder_name=self.folder_name(version),
                     language=language,
-                    is_final=False if version else v.get("is_final", False),
                 )
             )
         self.rows.sort(
@@ -136,17 +139,40 @@ class Catalog:
         )
         self.by_id = {int(v["id"]): v for v in self.rows if v["id"]}
 
+    def folder_name(self, version):
+        """目录名仅用于展示。原片缺名时保留未知状态，独立素材没有来源目录。"""
+        if not version:
+            return None
+        name = self.versions.get(int(version), {}).get("folder_name")
+        return (name or "").strip() or "未命名文件夹"
+
+    @property
+    def next_folder_name(self):
+        """未封版的目录已命名时，补传提示沿用实际名称。"""
+        version = self.raw["next_version"]
+        return (self.versions.get(version, {}).get("folder_name") or "").strip() or self.raw["next_folder_name"]
+
     def version_rows(self):
         items = []
+        # 同名文件夹可用前两条原片的集号和时长辨认。只使用目录已有信息，不额外读取视频。
+        by_version = defaultdict(list)
+        for video in self.uploads:
+            by_version[int(video["version"])].append(video)
         for n, row in sorted(self.versions.items(), reverse=True):
-            count = sum(int(v["version"]) == n for v in self.uploads)
+            videos = sorted(by_version[n], key=lambda v: int(v["episode_number"]))
             status = "终稿" if int(row.get("is_final", 0)) else "已封版" if row.get("id") else "待封版"
+            name = self.folder_name(n)
             items.append(
                 dict(
                     version=n,
                     version_id=row.get("id"),
-                    title=row.get("folder_name") or f"版本 {n}",
-                    notes=[status, f"{count} 条原片"],
+                    folder_name=name,
+                    title=name,
+                    folder_status=status,
+                    notes=[f"{len(videos)} 条原片"],
+                    episode_preview=[
+                        dict(episode=int(v["episode_number"]), duration=v.get("duration")) for v in videos[:2]
+                    ],
                 )
             )
         return items
@@ -158,12 +184,13 @@ class Catalog:
         if folder and folder not in FOLDERS:
             raise ValueError("请选择 source、edit、audio、dub 或 legacy")
         if version and (version not in self.versions or folder == "legacy"):
-            raise ValueError("来源版本无效")
+            raise ValueError("原片文件夹无效")
         if strict and not version and folder != "legacy" and not (p.get("ids") or p.get("source_ids")):
             if len(self.versions) > 1:
                 raise ValueError(
-                    "多个上传版本，请用 --version 指定："
-                    + "、".join(str(row["version"]) + " " + row["title"] for row in self.version_rows())
+                    "有多个原片文件夹，请选择" + "、".join(
+                        f"「{row['folder_name']}」" for row in self.version_rows()
+                    )
                 )
             version = next(iter(self.versions), None)
         return version
@@ -171,24 +198,13 @@ class Catalog:
     def videos(self, p, selected, strict=True):
         exact = "ids" in p or "source_ids" in p
         version = self.scoped(p, strict)
-        mode = p.get("type", "all")
-        if mode not in ("all", "draft", "final"):
-            raise ValueError("无效的旧版类型")
         folder = p.get("folder")
         if p.get("language"):
             if folder and folder != "dub":
                 raise ValueError("语言仅用于翻配目录")
             folder = "dub"
-        if mode != "all":
-            if version or folder not in (None, "legacy"):
-                raise ValueError("final/draft 只适用于 --folder legacy")
-            folder = "legacy"
-        if strict and folder == "legacy" and not exact and "type" not in p:
-            mode = "final"
         if not folder and not exact and strict:
             folder = "source" if version else "legacy"
-            if not version and "type" not in p:
-                mode = "final"
         if folder == "audio":
             raise ValueError("音频请使用 audio-list 或 audio-export")
         edit_ids = set(ids(p["ids"])) if "ids" in p else set()
@@ -200,7 +216,6 @@ class Catalog:
             and (not selected or order(v) in selected)
             and (not version or v["version"] == version)
             and (not exact or v["id"] in edit_ids or v.get("project_video_id") in sources)
-            and (mode == "all" or bool(v["is_final"]) == (mode == "final"))
             and matches(v, p)
         ]
         if exact and (
@@ -221,6 +236,7 @@ class Catalog:
             row = dict(
                 v,
                 version=parent["version"],
+                folder_name=parent.get("folder_name"),
                 folder="audio",
                 parent_name=parent.get("storyboard_alias"),
                 curtain_order=order(parent),
@@ -233,7 +249,7 @@ class Catalog:
 
     def check(self, p, expected):
         version = self.scoped(p)
-        source = self.videos(dict(version=version) if version else {"folder": "legacy", "type": "final"}, [])
+        source = self.videos(dict(version=version) if version else {"folder": "legacy"}, [])
         groups = defaultdict(list)
         for v in self.rows:
             if v["version"] == version:
@@ -268,6 +284,7 @@ class Catalog:
                 dict(
                     curtain_order=n,
                     version=version,
+                    folder_name=self.folder_name(version),
                     notes=notes,
                     versions=len(groups[n]),
                     exportable=sum(map(ready, matches_result if target in ("edit", "dub") else originals)),
@@ -295,7 +312,7 @@ class Catalog:
     def directory(self, p):
         version = self.raw["next_version"]
         if p.get("version", version) != version:
-            raise ValueError(f"仅可写入当前未封版的第 {version} 版")
+            raise ValueError(f"仅可写入未封版的文件夹「{self.next_folder_name}」")
         name = p.get("folder_name", self.raw["next_folder_name"]).strip()
         if name != self.raw["next_folder_name"]:
             if not name or name in (".", "..", "生成音频", "生成成片", "成片翻配"):
@@ -318,7 +335,7 @@ class Catalog:
             rows = [r for r in self.uploads if int(r["version"]) == version]
             numbers = sorted(int(v["episode_number"]) for v in rows)
             if not rows or numbers != list(range(1, len(numbers) + 1)) or selected and selected != numbers:
-                raise ValueError("版本不存在、缺集或与指定范围不一致，请先核对原片")
+                raise ValueError("原片文件夹不存在、缺集或与指定范围不一致，请先核对原片")
             snapshot = hashlib.sha256(",".join(sorted(v["source_ref"] for v in rows)).encode()).hexdigest()
             body = dict(version=version, snapshot=snapshot, confirm=True)
             if key == "finalize":
@@ -334,7 +351,8 @@ class Catalog:
                 "items": [
                     dict(
                         version=version,
-                        title=f"第 {version} 版",
+                        folder_name=self.folder_name(version),
+                        title=self.folder_name(version),
                         notes=["集号 " + ",".join(map(str, numbers))],
                         body=body,
                     )
@@ -360,7 +378,7 @@ class Catalog:
             dest = p.get("episode") if key == "move" else n
             if not dest or (key == "move" and dest in existing):
                 raise ValueError("请用 --episode 指定未占用的新集号")
-            item = dict(version=version, curtain_order=n, title=r["file_name"])
+            item = dict(version=version, folder_name=name, curtain_order=n, title=r["file_name"])
             if key == "inherit" and n in existing:
                 item["skip"] = "该集已存在"
             else:
@@ -385,7 +403,7 @@ class Catalog:
 
 
 def delivery(catalog, rows, p, selected, episodes):
-    if p.get("ids") or p.get("source_ids") or (p.get("type") in ("all", "draft") and not catalog.scoped(p)):
+    if p.get("ids") or p.get("source_ids"):
         return rows
     version = catalog.scoped(p)
     folder = p.get("folder", "dub" if p.get("language") else "source" if version else "legacy")
@@ -414,7 +432,8 @@ def delivery(catalog, rows, p, selected, episodes):
                 dict(
                     curtain_order=n,
                     version=version,
-                    error="同集多条，请指定 ID 或 --latest" if ok else "缺少可交付文件",
+                    folder_name=catalog.folder_name(version),
+                    error="同集多条，请指定 ID" if ok else "缺少可交付文件",
                 )
             )
     if not result:

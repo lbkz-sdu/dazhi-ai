@@ -10,17 +10,31 @@ $css
 .asset-review .list-toolbar { margin:0 }
 .asset-review .list-toolbar h3 { font-weight:600;font-size:1em }
 .asset-review .list-toolbar label { margin-left:auto }
+/* 资产字段较多，聊天宽度用图文行，字段名始终与数值同行。 */
 @container (max-width:1100px) {
-  .asset-review .list-toolbar label { flex:1 1 16em;max-width:22em;margin-left:0 }
-  .asset-review table,.asset-review tbody { display:block }
-  .asset-review thead { position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden }
-  .asset-review tbody tr { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8em),1fr));gap:12px;padding:16px;border-bottom:1px solid var(--line-strong) }
-  .asset-review tbody tr td { display:block;padding:0;border:0 }
-  .asset-review tbody td::before { content:attr(data-field);display:block }
-  .asset-review tbody tr [data-field="预览"] { grid-column:-2/-1;grid-row:1/3 }
+  .asset-review .list-toolbar label {flex:1 1 15em;max-width:20em}
+  .asset-review table,.asset-review tbody {display:block}
+  .asset-review thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .asset-review tbody tr {display:grid;grid-template-columns:30% repeat(2,minmax(0,1fr));gap:8px 14px;padding:15px;border-bottom:1px solid var(--line);background:var(--glass)}
+  .asset-review tbody tr td {display:block;padding:0;border:0;line-height:1.6}
+  .asset-review tbody tr td:not([colspan])::before {content:attr(data-field);display:inline;font-size:14px;color:#fff;margin-right:8px;font-weight:400}
+  .asset-review tbody tr td:is(:first-child,[data-field="服装描述（剧本描述）"],[data-field="道具描述"],[data-field="特殊要求"]) {grid-column:2/-1}
+  .asset-review .asset-panel tbody tr td:first-child {font-size:1.17em}
+  .asset-review .asset-panel tbody tr td:first-child::before,.asset-review .asset-panel tbody tr td[data-field="预览"]::before {display:none}
+  .asset-review .asset-panel tbody tr td:not([colspan])::before {color:#bcbcc9;font-size:13px}
+  .asset-review td>p.prompt {display:inline;white-space:normal}
+  .asset-review tbody tr td[data-field="预览"] {grid-column:1;grid-row:1/9;align-self:center}
+  .asset-review tbody tr td img {max-height:190px;width:100%;background:var(--glass-edge);border-radius:8px}
+  .asset-review .no-preview {display:grid;place-items:center;background:var(--glass-edge);min-height:90px;border-radius:8px;color:var(--muted)}
 }
-@container (max-width:450px) {
-  .asset-review tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)) }
+@container (max-width:540px) {
+  .asset-review .list-toolbar label {max-width:none;flex-basis:100%}
+  .asset-review tbody tr {grid-template-columns:34% minmax(0,1fr);padding:12px;gap:7px 12px}
+  .asset-review tbody tr td[data-field="预览"] {grid-row:1/5}
+  .asset-review tbody tr td:nth-child(n+5):not(:last-child),.asset-review tbody tr td[data-field="道具描述"] {grid-column:1/-1}
+  .asset-review .asset-panel[aria-label="道具"] tbody tr td[data-field="预览"] {grid-row:1/2}
+  .asset-review .asset-panel[aria-label="道具"] tbody tr td:nth-child(n+2):not(:last-child) {grid-column:1/-1}
+  .asset-review .asset-panel tbody tr td:first-child {align-self:center}
 }
 </style>
 <section class="asset-review xz-card" lang="zh-CN" id="$root" data-batch="$batch">

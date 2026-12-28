@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 import final_batch
+import final_video
 from final_catalog import (
     FOLDERS,
     LANGUAGES,
@@ -33,9 +34,10 @@ PAID = {
     "audio-edit": "audio_edit",
 }
 VERSION_ACTIONS = {"inherit", "move", "remove", "seal", "finalize"}
-UPLOADS = {"upload", "upload-asset", "audio-upload", "upload-retry"}
+UPLOADS = {"watermark-upload", "upload", "upload-asset", "audio-upload", "upload-retry"}
 WRITES = (
     UPLOADS
+    | set(final_video.ACTIONS)
     | set(PAID)
     | VERSION_ACTIONS
     | {
@@ -47,7 +49,6 @@ WRITES = (
         "apply-bgm",
         "mix",
         "update",
-        "select",
         "associate",
         "episode-create",
     }
@@ -59,6 +60,8 @@ AUDIO_OUTPUT = "format sample_rate:int"
 SOUND = AUDIO_OUTPUT + " loudness_rate:int pitch_rate:int speech_rate:int"
 TRACK = "audio_id:int media_id:int"
 TITLES = {}
+# Open 只按接口分组，菜单中的操作可以共用同一个批次接口。
+FEATURE_GROUPS = ("final_library", "final_production")
 
 
 def register(commands):
@@ -90,7 +93,6 @@ def register(commands):
                 "auto-bgm",
                 "apply-bgm",
                 "applied",
-                "select",
                 "delete",
                 "update",
                 "mix",
@@ -142,7 +144,22 @@ def register(commands):
             "required": ["project_id"],
         }
 
-    add("versions", "上传版本和终稿", "sources")
+    add("folders", "成片目录", "sources records", "version:int")
+    add("watermarks", "公共水印", "watermarks", "groups:json")
+    add("watermark-upload", "上传公共水印", "watermarks sign", "file")
+    for key, params in (
+        ("stitch", ""),
+        ("transcode", "codec target_bitrate_mbps:float max_bitrate_mbps:float"),
+        ("watermark", "watermark_name watermark_url opacity:int"),
+    ):
+        deps = "sources records video-batches " + ("watermarks" if key == "watermark" else "balance")
+        add(
+            key,
+            final_video.LABELS[final_video.ACTIONS[key]],
+            deps,
+            "version:int folder episodes source_ids:json ids:json groups:json names:json " + params,
+        )
+    add("versions", "原片文件夹与终稿", "sources")
     add("bind", "关联原片供编辑", "records create", "source_id:int")
     add("languages", "翻配语言", "records")
     add(
@@ -164,13 +181,13 @@ def register(commands):
     add("finalize", "确认整版终稿", "sources finalize", "version:int episodes")
     add(
         "share",
-        "知盘目录分享",
+        "分享",
         "sources share",
         "folder version:int language expires_in:int password download_limit:int",
     )
     add("batches", "本人近期批次或项目活动任务", "batches", "active:flag")
     add("cancel", "取消排队任务", "batches batch-cancel", "batch_id indexes:json")
-    add("retry", "重试失败或已取消项", "sources", "batch_id indexes:json")
+    add("retry", "重试失败或已取消项", "sources records", "batch_id indexes:json")
     add(
         "audio-export",
         "下载音轨",
@@ -180,20 +197,19 @@ def register(commands):
     add("applied", "查询已使用该 BGM 的视频", "records", "episodes " + TRACK)
     add("episodes", "项目分集", "episodes")
     add("episode-create", "新增分集", "episodes episode-create", RANGE)
-    add("list", "项目成片", "records", "episodes type ids:json keyword")
+    add("list", "项目成片", "records", "episodes keyword")
     add("detail", "视频与音轨详情", "records", "video_id:int source_id:int")
     add("audio-list", "成片音频", "records", TARGET + " keyword")
     add("assets", "项目素材", "assets", "kind keyword")
     add("check", "成片检查", "episodes records", RANGE)
     add(
         "upload",
-        "上传项目原片",
+        "上传成片",
         "sources episodes episode-create source-sign source-save",
         "dir file episode:int auto_episode:flag version:int folder_name replace:flag",
     )
     add("audio-upload", "上传音频", "sign create", "file video_id:int")
     add("associate", "关联项目素材", "create episodes", "kind media_id:int episode:int video_id:int name")
-    add("select", "高级 · 旧素材逐集选片", "records update", "video_id:int")
     add(
         "update",
         "维护成片信息",
@@ -202,20 +218,24 @@ def register(commands):
     )
     add("delete", "删除记录及关联音轨", "records delete", "kind id:int")
     add("mix", "保存多轨时间轴", "records update", "video_id:int clips:json original_audio:json mix_version")
-    add("apply-bgm", "跨集应用背景音乐", "records update", RANGE + " " + TRACK)
+    add("apply-bgm", "设置音频", "records update", RANGE + " " + TRACK)
     add(
         "export",
         "导出视频",
         "records episodes",
-        "episodes type output_dir zip:flag preview:flag latest:flag fallback_source:flag",
+        "episodes output_dir zip:flag preview:flag latest:flag fallback_source:flag",
     )
     add("quote", "合成询价", "records quote", TARGET)
     add("status", "生成任务进度", "status", "ai_batch_key run_id")
     add("wait", "等待生成完成", "status", "ai_batch_key run_id timeout:int interval:int")
     for key, title, fields in [
-        ("auto-bgm", "逐集自动配乐", RANGE + " prompt " + SOUND),
+        ("auto-bgm", "生成 BGM", RANGE + " prompt " + SOUND),
         ("compose", "多轨合成", TARGET),
-        ("dub", "视频翻配", TARGET + " language enhancement glossary subtitle subtitles:json " + AUDIO_OUTPUT),
+        (
+            "dub",
+            "视频翻配",
+            TARGET + " language enhancement glossary subtitle subtitles:json " + AUDIO_OUTPUT,
+        ),
         ("text-audio", "文生音频", "video_id:int prompt duration:int " + SOUND),
         (
             "reference-audio",
@@ -235,28 +255,84 @@ def public_features(features, commands):
     if not all(isinstance(f, dict) and isinstance(f.get("commands"), list) for f in features):
         return
     allowed = {cmd for f in features for cmd in f["commands"]}
-    production = set(PAID) | {
-        "retry",
-        "cancel",
-        "batches",
-        "languages",
-        "applied",
-        "quote",
-        "status",
-        "wait",
-        "mix",
-        "apply-bgm",
+    groups = {f.get("key"): f for f in features if f.get("key") in FEATURE_GROUPS}
+    if not groups:
+        return
+    production = set(PAID) | set(final_video.ACTIONS) | {
+        "retry", "cancel", "batches", "languages", "applied", "quote", "status", "wait", "mix", "apply-bgm",
     }
-    for f in features:
-        if f.get("key") not in ("final_library", "final_production"):
+    first = next(iter(groups.values()))
+    for group in groups.values():
+        group["commands"] = []
+    for name, spec in commands.items():
+        if not name.startswith("final ") or not set(spec["sources"]) <= allowed:
             continue
-        f["commands"] = [
-            name
-            for name, spec in commands.items()
-            if name.startswith("final ")
-            and (name.split()[1] in production) == (f["key"] == "final_production")
-            and set(spec["sources"]) <= allowed
-        ]
+        # 旧版或受限账号可能只返回一个分组。与 schema 一致，只按实际依赖判断可用性。
+        key = "final_production" if name.split()[1] in production else "final_library"
+        group = groups.get(key, first)
+        group["commands"].append(name)
+
+
+def menu_rows(features):
+    """将已按接口权限筛选的成片命令展开为操作行，保留其他功能的顺序。"""
+    if not all(isinstance(f, dict) and isinstance(f.get("commands"), list) for f in features):
+        return features
+    finals = [f for f in features if f.get("key") in FEATURE_GROUPS]
+    if not finals:
+        return features
+
+    # 旧版 Open 只返回两组授权。随包文案只补名称和说明，不会补齐缺少的命令。
+    labels = json.loads(Path(__file__).with_name("final_menu.json").read_text(encoding="utf-8"))
+    rows = {}
+    for group in finals:
+        entries = group.get("entries")
+        for name in group["commands"]:
+            if name not in labels:
+                continue
+            # 服务端只能覆盖名称和说明，不能用展示字段增补命令或覆盖操作标识。
+            label = labels[name].copy()
+            entry = entries.get(name) if isinstance(entries, dict) else None
+            if isinstance(entry, dict):
+                for field in ("name", "description"):
+                    value = entry.get(field)
+                    if isinstance(value, str) and value.strip():
+                        label[field] = value
+            rows[name] = dict(label, key=name.replace(" ", "_").replace("-", "_"), commands=[name])
+
+    # 辅助命令随所属操作展示。只有辅助权限时保留独立入口，避免误报可执行主操作。
+    related = {
+        "final upload": {"upload-asset", "upload-retry", "episode-create", "inherit"},
+        "final watermark": {"watermarks", "watermark-upload"},
+        "final dub": {"languages"},
+        "final apply-bgm": {"applied", "audio-upload", "audio-list", "audio-export"},
+    }
+    fallback = {
+        "final_library": ("final folders", "成片版本与素材管理"),
+        "final_production": ("final apply-bgm", "音轨与任务管理"),
+    }
+    extra = []
+    for group in finals:
+        target, title = fallback[group["key"]]
+        remaining = []
+        for name in group["commands"]:
+            if name in rows:
+                continue
+            action = name.split()[1]
+            parent = next((k for k, actions in related.items() if action in actions and k in rows), target)
+            if parent in rows:
+                rows[parent]["commands"].append(name)
+            else:
+                remaining.append(name)
+        if remaining:
+            extra.append(dict(key=group["key"], name=title, commands=remaining,
+                              description="、".join(TITLES[n.split()[1]] for n in remaining) + "。"))
+
+    # 在原成片菜单位置一次性插入，禁止把拼接和转码等共享接口的操作合并。
+    index = features.index(finals[0])
+    ordered = [rows[name] for name in labels if name in rows]
+    return features[:index] + ordered + extra + [
+        f for f in features[index:] if f.get("key") not in FEATURE_GROUPS
+    ]
 
 
 def options(parser, spec, read_json):
@@ -266,7 +342,9 @@ def options(parser, spec, read_json):
         if rule == "flag":
             parser.add_argument(flag, action="store_true", default=None)
         else:
-            parser.add_argument(flag, type={"int": int, "json": read_json}.get(rule, str), help=rule)
+            parser.add_argument(
+                flag, type={"int": int, "float": float, "json": read_json}.get(rule, str), help=rule
+            )
 
 
 def need(p, *names):
@@ -297,11 +375,15 @@ def summary(v):
             "curtain_order",
             "storyboard_alias",
             "duration",
-            "is_final",
             "version",
+            "folder_name",
+            "folder_names",
             "project_video_id",
             "folder",
             "language",
+            "title",
+            "file",
+            "size",
         )
         if k in v
     }
@@ -389,7 +471,8 @@ class Failure(ValueError):
 
 
 class Finals:
-    def __init__(self, project, send, folder, session):
+    def __init__(self, project, send, folder, session, can_read_folders=False):
+        self.can_read_folders = can_read_folders
         self.project = project
         self.send = send
         self.folder = folder
@@ -468,14 +551,29 @@ class Finals:
                     }
                 ]
             }
+        if key == "watermarks":
+            if "groups" in p and not (
+                isinstance(p["groups"], list)
+                and len(p["groups"]) == 1
+                and isinstance(p["groups"][0], list)
+                and 1 <= len(p["groups"][0]) <= 500
+                and all(
+                    isinstance(v, str) and re.fullmatch(r"(source|video):[1-9]\d*", v) for v in p["groups"][0]
+                )
+            ):
+                raise ValueError("请提供一组有序视频编号")
+            return {"items": final_video.watermarks(self), "groups": p.get("groups")}
+        if key in final_video.ACTIONS:
+            return final_video.plan(self, key, p, selected)
         if key == "languages":
             return {"items": [{"title": f"{title} · {code}"} for code, title in LANGUAGES.items()]}
         if key == "versions":
             cat = Catalog(self, False)
             return {
                 "items": cat.version_rows(),
+                "metrics": {"原片": len(cat.uploads)},
                 "next_version": cat.raw["next_version"],
-                "next_folder_name": cat.raw["next_folder_name"],
+                "next_folder_name": cat.next_folder_name,
             }
         if key in VERSION_ACTIONS:
             if key in ("seal", "finalize") and not selected:
@@ -488,10 +586,10 @@ class Finals:
                 or ("version" in p) != (folder == "source")
                 or ("language" in p and (folder != "dub" or p["language"] not in LANGUAGES))
             ):
-                raise ValueError("原片分享必须指定版本，生成目录跨版本，只有翻配能指定语言")
+                raise ValueError("原片分享必须指定文件夹，生成目录包含所有来源，只有翻配能指定语言")
             cat = Catalog(self, False)
             if folder == "source" and not any(int(v["version"]) == p["version"] for v in cat.uploads):
-                raise ValueError("没有可分享的上传版本")
+                raise ValueError("没有可分享的原片文件夹")
             if (p.get("expires_in") and not 60 <= p["expires_in"] <= 94608000) or p.get(
                 "download_limit", 0
             ) > 1000000:
@@ -502,11 +600,15 @@ class Finals:
             body["folder_type"] = body.pop("folder")
             body.setdefault("expires_in", 604800)
             body.setdefault("download_limit", 0)
-            scope = f"第 {p['version']} 版" if folder == "source" else "所有来源版本"
+            scope = (
+                cat.folder_name(p["version"])
+                if folder == "source"
+                else "所有来源文件夹"
+            )
             return {
                 "items": [
                     {
-                        "title": FOLDERS[folder] + " · " + scope + " " + p.get("language", ""),
+                        "title": (FOLDERS[folder] + " · " + scope + " " + p.get("language", "")).strip(),
                         "notes": [
                             "分享整个物理目录，含未展示文件，页面筛选无效",
                             "已设密码" if p.get("password") else "无密码",
@@ -556,7 +658,7 @@ class Finals:
             if key in ("audio-list", "audio-export"):
                 if p.get("all_versions") and p.get("version"):
                     raise ValueError("全项目和指定版本不能同时选择")
-                cat.scoped(
+                version = cat.scoped(
                     p,
                     key == "audio-export"
                     and not p.get("all_versions")
@@ -578,7 +680,7 @@ class Finals:
                         if selected
                         else "全项目"
                         if p.get("all_versions")
-                        else "当前版本"
+                        else cat.folder_name(version) or "当前目录"
                     )
                     result["metrics"].update(
                         范围=scope,
@@ -605,8 +707,6 @@ class Finals:
                 return export_files(delivery(cat, rows, p, selected, scope), p)
             counts = metrics(rows)
             counts.update(Counter(FOLDERS[r["folder"]] for r in rows))
-            if any(v["folder"] == "legacy" for v in rows):
-                counts["草稿"] = sum(v["folder"] == "legacy" and not v["is_final"] for v in rows)
             return {"items": rows, "metrics": counts}
         if key == "upload-retry":
             need(p, "run_id")
@@ -666,26 +766,17 @@ class Finals:
             if int(audio[PARENT]) != p["video_id"] or p["media_id"] not in audio["audio_media_id"]:
                 raise ValueError("音轨与所属视频不匹配")
             return {"items": [audio], "editor": p}
-        if key in ("delete", "update", "select"):
-            if key in ("update", "delete"):
-                need(p, "kind")
-            field = "video_id" if key == "select" else "id"
-            need(p, field)
-            row = self.one(kind, p[field])
+        if key in ("delete", "update"):
+            need(p, "kind", "id")
+            row = self.one(kind, p["id"])
             if kind == "video":
-                if key == "select" and Catalog(self).by_id.get(p[field], {}).get("folder") != "legacy":
-                    raise ValueError("仅旧素材可选片，上传版本请使用 finalize")
                 if (row.get("left_info") or {}).get("project_video_id") and (
                     key == "delete" or "episode" in p
                 ):
                     raise ValueError("绑定原片不可删除或移集，请使用版本管理")
             body = {"id": row["id"], "kind": kind}
             item = {**summary(row), "body": body}
-            if key == "select":
-                if not ready(row) or not row.get("curtain_id"):
-                    raise ValueError("请选择已分集的可用视频")
-                body["select_final"] = row["curtain_id"]
-            elif key == "delete":
+            if key == "delete":
                 item["affected"] = self.affected(row, kind)
                 item["notes"] = ["将软删除此记录及所列音轨，云端素材保留"]
                 body["confirm"] = True
@@ -734,14 +825,16 @@ class Finals:
             ]
         if key == "applied":
             return {"items": rows}
+        counts = Counter(map(order, rows))
         if key in final_batch.ACTIONS:
+            if p.get("episodes") and any(v["folder"] == "legacy" and counts[order(v)] > 1 for v in rows):
+                raise ValueError("同集有多条独立素材，请用 --ids 指定视频")
             if any(
                 v["folder"] not in ("source", "legacy", "edit" if key == "dub" else "source") for v in rows
             ):
                 raise ValueError("配乐请选择原片，翻配可选择原片或生成成片")
             return final_batch.plan(self, key, p, rows, set(selected) - set(map(order, rows)))
         items = []
-        counts = Counter(map(order, rows))
         for v in rows:
             item = summary(v)
             items.append(item)
@@ -807,7 +900,9 @@ class Finals:
                 project=self.project,
                 binding=self.binding,
                 action=key,
-                items=rows,
+                items=[
+                    {k: v for k, v in row.items() if k not in ("inputs_view", "media_url")} for row in rows
+                ],
                 batch=data.get("batch"),
                 amount=amount,
                 created=time.time(),
@@ -847,7 +942,10 @@ class Finals:
                 current = {int(v["id"]): v["source_ref"] for v in self.api("sources")["video_list"]}
                 if any(current.get(v["project_video_id"]) != v["source_ref"] for v in targets):
                     raise ValueError("上传原片已变化，请重新预览")
-            active = self.api("batches", active=1)["items"]
+            video = payload["action"] in final_video.LABELS
+            if video and key != "retry":
+                final_video.check_active(self, payload)
+            active = [] if video else self.api("batches", active=1)["items"]
             if any(
                 final_batch.busy(active, payload["action"], {**v, PARENT: v.get(PARENT) or row.get("id")})
                 for v, row in zip(payload["items"], doc["items"])
@@ -861,12 +959,13 @@ class Finals:
                     if not accepted.get("batch_id"):
                         raise ValueError("未收到批次号，请查原运行编号")
                     log(f, accepted)
-                    result.update(batch_id=accepted["batch_id"], pending=True)
+                    result.update(batch_id=accepted["batch_id"], pending=True, operation=payload["action"])
                     result["items"] = [
                         dict(summary(r), outcome="正在生成中", index=i, batch_id=accepted["batch_id"])
                         for i, r in enumerate(doc["items"])
                     ]
                 except (OSError, ValueError) as e:
+                    result.update(operation=payload["action"], uncertain=True)
                     result["items"] = [{"error": str(e) + "，请查原运行编号，勿重复提交"}]
                     log(f, result["items"][0])
             path.unlink(missing_ok=True)
@@ -885,8 +984,8 @@ class Finals:
             for row in doc["items"]:
                 body = row.pop("body")
                 item = summary(row)
-                if "file" in row:
-                    item["file"] = row["file"]
+                if key in UPLOADS | {"share"} and row.get("notes"):
+                    item["notes"] = row["notes"]
                 result["items"].append(item)
                 log(f, {"started": item})
                 try:
@@ -921,6 +1020,8 @@ class Finals:
                         if key == "cancel" and reply.get("cancelled") != len(body["indexes"]):
                             item.update(reply)
                             raise ValueError("部分任务已出队，请重新查询批次")
+                    if key == "share" and not reply.get("share_url"):
+                        raise ValueError("未收到分享链接，请核实分享结果")
                     if key in PAID and not reply.get("ai_batch_key"):
                         raise ValueError("未取得批次号，请查询记录，勿重复提交")
                     if "id" in item:
@@ -1017,6 +1118,7 @@ def execute(args, params, spec, send, folder, session, label=None):
                     "speech_rate",
                     "pitch_rate",
                     "loudness_rate",
+                    "opacity",
                     "sequence",
                     "history",
                     "download_limit",
@@ -1026,6 +1128,8 @@ def execute(args, params, spec, send, folder, session, label=None):
             )
         ):
             raise ValueError(f"{field} 整数参数无效")
+        if rule == "float" and type(value) not in (int, float):
+            raise ValueError(f"{field} 须为数值")
         if (rule == "string" and not isinstance(value, str)) or (rule == "flag" and type(value) is not bool):
             raise ValueError(f"{field} 参数类型无效")
     if any(params.get(k, 0) < 0 for k in ("expires_in", "download_limit")):
@@ -1033,15 +1137,31 @@ def execute(args, params, spec, send, folder, session, label=None):
     if params.get("episodes") == "":
         raise ValueError("请明确输入集数或 all")
     key = args.action
-    app = Finals(params.pop("project_id"), send, folder, session)
+    app = Finals(params.pop("project_id"), send, folder, session, "final sources" in spec["sources"])
     if "confirm_card" in params and not params["confirm_card"]:
         raise ValueError("请提供有效的确认编号")
-    data = app.run(key, params)
+    if key == "folders":
+        data = final_video.folders(app, params, "final video-batches" in spec["sources"])
+        data["actions"] = spec["actions"]
+    else:
+        data = app.run(key, params)
     if key in WRITES and not params.get("confirm_card") and not data.get("editor"):
         app.plan(key, data)
     rows = data["items"]
-    errors = sum(bool(r.get("error")) or r.get("stats") == -1 for r in rows)
+    errors = sum((bool(r.get("error")) and r.get("state") != "unknown") or r.get("stats") == -1 for r in rows)
     skips = sum(bool(r.get("skip")) for r in rows)
+    if key in ("folders", "versions", "list") and len({r["version"] for r in rows if r.get("version")}) > 1:
+        # 对话表格和浏览器卡片使用同一来源名，数字编号仅留给后续请求。
+        data["agent_instruction"] = (
+            "向用户按原片文件夹名称列出选项，使用 folder_name，保留名称末尾的数字。"
+            "不要用版本号代替名称。未明确选择时先询问，同名时用集数和时长辅助区分。"
+        )
+    if data.get("action"):
+        data["operation"] = data["action"]
+    if key == "dub" or data.get("operation") == "dubbing":
+        data["languages"] = LANGUAGES
+    if key == "folders":
+        errors = 0  # 目录内的历史失败任务不代表本次查询失败
     data.update(
         project_name=label or "当前项目",
         project_id=app.project,

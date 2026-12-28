@@ -5,7 +5,7 @@ __CARD_CSS__
 <div class="shell compact">
   <header class="topbar"><h3 id="__PICKER_ID__-title" data-heading></h3><span class="context" data-target></span></header>
   <div class="panel">
-  <p data-references hidden></p>
+  <div class="reference-summary" hidden><h4>参考图与提示词</h4><p data-references hidden></p></div>
   <div class="generation-fields">
     <div class="model-field">
       <label class="form-label">模型<select class="form-select" name="model" required></select></label>
@@ -74,6 +74,7 @@ __STUDIO__
   root.querySelector('[data-target]').textContent = config.context;
   if (config.references) {
     const references = root.querySelector('[data-references]');
+    references.parentElement.hidden = false;
     references.textContent = config.references;
     references.hidden = false;
   }

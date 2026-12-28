@@ -1,0 +1,38 @@
+{
+  "final folders": {
+    "name": "查看成片目录",
+    "description": "在目录中选择原片文件夹或查看生成成片、音频和翻配结果，可按来源文件夹筛选、按集检查和导出。"
+  },
+  "final share": {
+    "name": "分享成片",
+    "description": "生成成片目录的分享链接，可设置有效期、密码和下载次数。"
+  },
+  "final auto-bgm": {
+    "name": "生成背景音乐 BGM",
+    "description": "根据视频内容逐集生成背景音乐，可指定配乐风格和音量。"
+  },
+  "final stitch": {
+    "name": "视频拼接",
+    "description": "将多个成片按指定顺序拼接成一个长视频，也可分组拼接。"
+  },
+  "final transcode": {
+    "name": "视频转码",
+    "description": "将成片转码为 H.264 或 H.265，可调整目标码率和峰值码率。"
+  },
+  "final watermark": {
+    "name": "添加水印",
+    "description": "为一个或多个成片添加公共图片水印，可调整水印不透明度。"
+  },
+  "final dub": {
+    "name": "视频翻译与配音",
+    "description": "将成片对白翻译成指定语言并重新配音，支持字幕或术语表。"
+  },
+  "final apply-bgm": {
+    "name": "设置音频",
+    "description": "为成片设置或替换背景音乐，调整音轨起点和原声开关。保存设置与付费合成分开确认。"
+  },
+  "final upload": {
+    "name": "上传成片",
+    "description": "上传本地视频或整个文件夹，按文件夹和集数登记成片。"
+  }
+}

@@ -6,6 +6,15 @@ $css
 .xz-prompt-review thead th:last-child {width:15%}
 .xz-prompt-review td strong {display:block;margin-bottom:4px}
 .xz-prompt-review .feedback:not(:empty) {margin-top:12px}
+@container (max-width:730px) {
+  .xz-prompt-review tbody tr {grid-template-columns:minmax(0,1fr);gap:12px;padding:15px}
+  .xz-prompt-review tbody tr :is(th,td):not([colspan])::before {color:var(--muted);font-size:.95em}
+  .xz-prompt-review tbody tr th[scope]::before {display:none}
+  .xz-prompt-review tbody tr th[scope] {font-size:1.17em;color:#ffa7d0}
+  .xz-prompt-review tbody tr td:last-child::before {display:inline;margin-right:10px}
+  .xz-prompt-review tbody tr .meta {color:#aeaec0}
+  .xz-prompt-review tbody tr td p {line-height:1.7}
+}
 </style>
 <div id="$root" class="xz-prompt-review xz-card" lang="zh-CN">
 <div class="shell"><header class="topbar"><h2>生图提示词审阅</h2><span class="context">$project</span></header>
