@@ -68,7 +68,7 @@ $studio
     const query = search.value.trim().toLowerCase();
     const matches = [];
     for (const row of panels[active].querySelectorAll('tbody tr')) {
-      const fields = [...row.cells].slice(0, active === 1 ? 3 : 1);
+      const fields = [...row.cells].slice(0, panels[active].getAttribute('aria-label') === '场景' ? 3 : 1);
       row.hidden = !fields.some(cell => cell.textContent.toLowerCase().includes(query));
       if (!row.hidden) matches.push(row);
     }
@@ -79,7 +79,7 @@ $studio
   function show(index) {
     active = index;
     root.querySelector('.list-toolbar h3').textContent = panels[index].dataset.summary;
-    search.placeholder = ["搜索角色名", "搜索场景名", "搜索道具名"][index];
+    search.placeholder = '搜索' + panels[index].getAttribute('aria-label') + '名';
     search.value = "";
     filterRows();
     tabs.forEach((tab, i) => {

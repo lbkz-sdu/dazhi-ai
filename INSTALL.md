@@ -1,6 +1,6 @@
 # 安装小吱 AI
 
-正式版为 `0.1.91`，SIT 测试版为 `0.1.91-sit`。本版更新和成片操作示例见[小吱插件 README](plugins/xiaozhi/README.md)。通过 GitHub 安装正式版可参考[安装指南](guide.md)。
+正式版为 `0.1.93`，SIT 测试版为 `0.1.93-sit`。本版剧本和提示词 ZIP 直传、分镜视频详情及成片操作示例见[小吱插件 README](plugins/xiaozhi/README.md)。通过 GitHub 安装正式版可参考[安装指南](guide.md)。
 
 维护者构建时使用 `python3 plugin/build_zip.py 输出.zip --environment production`，测试包选择 `sit`。诊断命令 `python3 plugins/xiaozhi/skills/xiaozhi/bin/lbkz-ai login --check-connection` 显示环境、构建标识、服务地址及探测结果。Windows 用户在 WSL 内安装和运行。
 
@@ -8,7 +8,7 @@
 
 ## 安装步骤
 
-收到用户的安装请求后，请把完整 ZIP 解压到用户自己的持久目录（正式版可用 `~/.local/share/lbkz-ai/marketplace/0.1.91-production`，测试版可用 `~/.local/share/lbkz-ai/marketplace/0.1.91-sit`），包括隐藏的 .agents 和 .codex-plugin。以下命令在解压根目录运行。使用装有 Codex CLI、Python 3.9+ 和桌面浏览器的 macOS、Linux 或 WSL 环境。
+收到用户的安装请求后，请把完整 ZIP 解压到用户自己的持久目录（正式版可用 `~/.local/share/lbkz-ai/marketplace/0.1.93-production`，测试版可用 `~/.local/share/lbkz-ai/marketplace/0.1.93-sit`），包括隐藏的 .agents 和 .codex-plugin。以下命令在解压根目录运行。使用装有 Codex CLI、Python 3.9+ 和桌面浏览器的 macOS、Linux 或 WSL 环境。
 
 ```sh
 codex plugin marketplace add "$PWD"
@@ -21,6 +21,18 @@ python3 plugins/xiaozhi/skills/xiaozhi/login_dialog.py
 ## 验证版本和功能
 
 运行 `codex plugin list --marketplace lbkz --json` 核对已启用的插件版本，与包内 `plugins/xiaozhi/skills/xiaozhi/cli/release.json` 中的版本和环境对照。切换环境后先用对应环境的账号登录。问“小吱，成片有哪些功能？”，检查成片操作是否逐项列出。账号权限齐全时共九项，包括视频拼接、视频转码、添加水印、生成背景音乐 BGM 和视频翻译与配音。只展示当前环境已开放的入口。再选一个有多个原片文件夹的项目询问成片目录，核对选项是否与工作室中的文件夹名称一致。缩窄窗口后，点击列表左上角目录选择框内的空白处或右侧箭头，检查是否能展开全部目录。选中“添加水印”后，确认当前目录和结果条数显示在同一行，顶部没有单独的原片快捷按钮。切回原片并选片后，可在下方预览操作。
+
+用 `python3 plugins/xiaozhi/skills/xiaozhi/bin/lbkz-ai schema final transcode` 核对视频转码。选片后点「视频转码」，直接预览选片、输出数量和积分，验证时点「取消」。升级前打开的转码卡请重新预览。需 Open 提供视频批次接口，并同步更新批次消费者。
+
+用 `python3 plugins/xiaozhi/skills/xiaozhi/bin/lbkz-ai schema episode create` 核对「创建分镜集数」。该命令需要 Open 开放 `episode list` 和 `final episode-create`。可说“小吱，给《春日来信》创建第 7 集”，请替换为有权限的项目名和缺少的集号。看到选择卡后点「暂不创建」即可完成验证。安装验证期间不创建分集、不生成视频。
+
+从 0.1.93 起，剧本、智能剪辑正文和样本提示词 ZIP 由小吱从本机直传 TOS。需同步更新 Open 并配置目标桶的签名和读写权限。用 `schema script create`、`schema script upload-asset-prompt` 和 `schema smartclip create` 核对入口。旧服务缺少签名时相应命令不可用，升级后重新打开会话。安装验证时只查命令，不实际上传或生成。
+
+从 0.1.92 起，试试“小吱，查看卡 1-6-5”或“只看小林的角色图”。用 `schema smartclip sources` 查看 `--storyboard-name`，用 `schema asset image-list` 查看 `--asset-name`、`--asset-id` 和 `--media-id`。单项只展示匹配的卡片。对话内视频无法播放时，请点击下方‘在浏览器打开同一张卡片’。精确筛选需同时更新 Open 和插件，旧服务拒绝参数时不改查整集或整类。
+
+用 `python3 plugins/xiaozhi/skills/xiaozhi/bin/lbkz-ai schema video status` 检查 `result_card`。另用 `python3 plugins/xiaozhi/skills/xiaozhi/bin/lbkz-ai schema smartclip sources` 核对整集视频分页。可说“小吱，查看第 7 集所有分镜视频”，在同一张卡里每页看 5 个分镜，试试按镜号搜索和跳页。需要已有的视频分镜查询权限，无需生成视频。
+
+也可说“小吱，看看第 7 集已有视频的分镜详情”，逐条查看提示词和参考资产。分镜视频生成成功后直接返回本次视频单卡。可用已有的成功批次执行 `video status --ai-batch-key BATCH --result-card DIR` 验证，检查只有一张卡和对应的浏览器入口。跨会话与历史列表需配套 Open 支持，缺失信息不会触发重新生成。
 
 ## 发布自动更新
 

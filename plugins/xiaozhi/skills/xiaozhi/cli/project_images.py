@@ -19,9 +19,26 @@ def character_details(fetch, params):
     seen = set()
     for role in pages(fetch, 'asset character-images', params, 'list', 'total'):
         identifier = role['character_id']
-        if identifier not in seen:
+        if identifier not in seen and matches_asset(role, 'character', params):
             seen.add(identifier)
             yield role
+
+
+def matches_asset(asset, subject, params):
+    """在生成缓存、缩略图和下载清单前复核项目图片查询的目标。"""
+    role = subject == 'character'
+    name = asset.get('name' if role else subject + '_name')
+    identifier = asset.get('character_id' if role else 'id')
+    if 'asset_name' in params and str(name or '').strip() != params['asset_name']:
+        return False
+    if 'asset_id' in params and str(identifier) != str(params['asset_id']):
+        return False
+    if 'media_id' in params:
+        key = 'images' if role else 'media_list'
+        asset[key] = [item for item in asset.get(key) or []
+                      if str(item.get('media_id') or item.get('id')) == str(params['media_id'])]
+        return bool(asset[key])
+    return True
 
 
 def media_preview(media, asset, label, identifier, base, local_images):
@@ -81,21 +98,30 @@ def library_rows(asset, title, drafts, base, local_images):
 
 
 def image_list(params, fetch, base, directory=None, local_images=None, asset_name=None, card=None, *, project_name="当前项目"):
+    if asset_name is not None:
+        params = dict(params, asset_name=asset_name)
+    asset_name = params.get('asset_name')
+    focused = any(key in params for key in ('asset_name', 'asset_id', 'media_id'))
     kind = params['library_type']
     subject, title = {1: ('character', '角色'), 2: ('scene', '场景'), 3: ('prop', '道具')}[kind]
     if kind == 1:
-        query = {key: params[key] for key in ('project_id', 'page', 'page_size') if key in params}
+        query = {key: params[key] for key in ('project_id', 'page', 'page_size', 'asset_id', 'asset_name', 'media_id')
+                 if key in params}
         # Keep the existing explicit page boundaries; smaller automatic pages bound detail lookup time.
         query.setdefault('page_size', 50 if 'page' in query else 5)
         assets = list(character_details(fetch, query))
     else:
-        assets = list(pages(fetch, 'asset image-list', params, subject + 'List', subject + 'Count'))
-    if asset_name is not None:
-        key = 'name' if kind == 1 else subject + '_name'
-        assets = [asset for asset in assets if asset.get(key) == asset_name]
+        assets = [asset for asset in pages(fetch, 'asset image-list', params, subject + 'List', subject + 'Count')
+                  if matches_asset(asset, subject, params)]
+    if focused and len(assets) > 1:
+        ids = [asset['character_id' if kind == 1 else 'id'] for asset in assets]
+        return {'code': 409, 'message': '匹配多个资产，请指定资产编号。', 'data': {'asset_ids': ids}}
     drafts = {}
     if assets:
         query = {'project_id': params['project_id'], 'library_type': kind}
+        if focused:
+            # 仅查询已确认属于本次结果的正式资产对应的草稿，保留缺图时的提示词。
+            query['asset_id'] = assets[0]['character_id' if kind == 1 else 'id']
         if kind == 2:
             # The scene endpoint returns the complete tree; total counts leaves, not pages.
             tree = fetch('asset draft-list', query)['list']
@@ -121,6 +147,9 @@ def image_list(params, fetch, base, directory=None, local_images=None, asset_nam
         images = []
         previews_by_asset.append({'asset_id': asset_id, 'images': images})
         for label, prompt, img, preview in rows:
+            # 点名单张图片时不补齐其他造型或缺图占位行。
+            if 'media_id' in params and not img:
+                continue
             number, visual = '—', preview
             if img:
                 number = img['image_number'] = next(numbers)
@@ -130,6 +159,8 @@ def image_list(params, fetch, base, directory=None, local_images=None, asset_nam
             card_rows.append((fields, visual))
             values = [cell(v) for v in fields]
             lines.append('| ' + ' | '.join([*values, preview]) + ' |')
+    if focused and not card_rows:
+        return {'code': 404, 'message': '未找到指定的' + title + '或图片，请核对名称或编号。', 'data': None}
     data = {
         'project_id': params['project_id'], 'project_name': project_name, 'library_type': kind, 'count': len(assets), 'previews': previews_by_asset,
         'markdown': '\n'.join(lines) if assets else (f'没有匹配的{title}。' if asset_name else '项目中暂无' + title + '。')}

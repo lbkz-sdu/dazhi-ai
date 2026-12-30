@@ -149,7 +149,7 @@ def register(commands):
     add("watermark-upload", "上传公共水印", "watermarks sign", "file")
     for key, params in (
         ("stitch", ""),
-        ("transcode", "codec target_bitrate_mbps:float max_bitrate_mbps:float"),
+        ("transcode", ""),
         ("watermark", "watermark_name watermark_url opacity:int"),
     ):
         deps = "sources records video-batches " + ("watermarks" if key == "watermark" else "balance")
@@ -294,6 +294,9 @@ def menu_rows(features):
             entry = entries.get(name) if isinstance(entries, dict) else None
             if isinstance(entry, dict):
                 for field in ("name", "description"):
+                    # 旧 Open 的菜单仍可能宣传已下线的转码选项。该操作说明以随包命令为准。
+                    if name == "final transcode" and field == "description":
+                        continue
                     value = entry.get(field)
                     if isinstance(value, str) and value.strip():
                         label[field] = value
@@ -937,6 +940,9 @@ class Finals:
             raise ValueError("旧版独立上传计划需用 upload-asset 重新预览")
         if doc.get("batch"):
             payload = doc["batch"]
+            # 已签发的旧确认卡可能指定自定义转码设置，不能换成默认设置后直接扣费。
+            if payload["action"] == "transcode" and any(v.get("options") for v in payload["items"]):
+                raise ValueError("转码设置已更新，请重新选片并预览")
             targets = [v for v in payload["items"] if v.get("project_video_id")]
             if targets:
                 current = {int(v["id"]): v["source_ref"] for v in self.api("sources")["video_list"]}

@@ -17,7 +17,7 @@
   },
   "final transcode": {
     "name": "视频转码",
-    "description": "将成片转码为 H.264 或 H.265，可调整目标码率和峰值码率。"
+    "description": "选择视频后预览积分，确认后逐条转码，每条视频单独输出。"
   },
   "final watermark": {
     "name": "添加水印",

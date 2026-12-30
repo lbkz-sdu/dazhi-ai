@@ -1,7 +1,6 @@
 """成片视频目录、按用户顺序选片、服务端分组询价与结果回填。"""
 
 import json
-import sys
 from collections import Counter
 
 from final_catalog import FOLDERS, LANGUAGES, Catalog, ids, order, ready
@@ -48,14 +47,6 @@ def check_active(app, payload):
 
 
 def options(app, key, p):
-    if key == "transcode":
-        codec = p.get("codec", "H264").upper()
-        target, peak = p.get("target_bitrate_mbps", 4.5), p.get("max_bitrate_mbps", 5)
-        if codec not in ("H264", "H265"):
-            raise ValueError("转码编码仅支持 H264、H265")
-        if not (0 < target <= peak <= sys.float_info.max):
-            raise ValueError("目标和峰值码率须为有限正数，目标不能超过峰值")
-        return {"codec": codec, "target_bitrate_mbps": target, "max_bitrate_mbps": peak}
     if key == "watermark":
         opacity = p.get("opacity", 50)
         if not 0 <= opacity <= 100:
@@ -181,6 +172,9 @@ def quoted(reply, cat, retry=None):
     index = {identity(source(v)): v for v in cat.rows}
     items = []
     for i, (target, quote) in enumerate(zip(payload["items"], reply["quotes"])):
+        # 旧 Open 报价会回填转码参数，新卡片和确认请求均不携带这些选项。
+        if action == "transcode":
+            target.pop("options", None)
         amount = quote.get("integral")
         if (
             type(amount) is not int
@@ -264,9 +258,10 @@ def outputs(batch, index=None):
                 "duration_ms": file.get("duration_ms"),
                 "mark_text": info.get("mark_text"),
                 "progress": group.get("progress"),
-                "options": group.get("options"),
                 "billable_integral": output.get("billable_integral"),
             }
+            if action == "watermark":
+                row["options"] = group.get("options")
             if not stitch:
                 row.update(video_index=i, curtain_order=sources[0].get("curtain_order"))
             if state in ("failed", "unknown"):

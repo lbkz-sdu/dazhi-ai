@@ -27,6 +27,7 @@ from pathlib import Path
 COMMANDS = Path(__file__).resolve().parents[1] / "cli" / "commands.json"
 sys.path.insert(0, str(COMMANDS.parent))
 from http_transport import build_opener
+import document_upload
 
 
 def release_info():
@@ -112,17 +113,24 @@ def parse(commands):
         if name in ("asset search-media-list", "asset search-character-by-facial", "asset image-list", "asset character-images"):
             command.add_argument("--gallery-dir", "--chat-picker", dest="chat_picker", type=Path, metavar="DIR",
                                  help="指定浏览器图片详情页的保存目录")
-        elif group in ('asset', 'episode', 'image', 'project', 'script', 'smartclip', 'video'):
+        elif name == "smartclip sources":
+            command.add_argument("--gallery-dir", type=Path, metavar="DIR",
+                                 help="生成分镜视频卡。点名单镜用 --storyboard-name，整集每页 5 个分镜")
+        elif name != "episode create" and group in ('asset', 'episode', 'image', 'project', 'script', 'smartclip', 'video'):
             command.add_argument("--gallery-dir", type=Path, metavar="DIR", help="本次媒体结果的 HTML 目录")
         if name in ("asset search-media-list", "asset search-character-by-facial", "asset image-list"):
             command.add_argument("--local-image", nargs=2, metavar=("MEDIA_ID", "FILE"), action="append",
                                  help="使用已下载的本地图片生成缩略图，可重复指定")
-        if name == "asset image-list":
-            command.add_argument("--asset-name", help="仅展示该名称的项目资产")
         if spec.get("storyboard_tool"):
             command.add_argument("--chat-picker", type=Path, metavar="DIR", help="分镜提示词卡片的输出目录")
         if name == "video shot-assets":
             command.add_argument("--chat-picker", type=Path, metavar="DIR", help="生成分镜参考图清单")
+        if name == "episode create":
+            command.allow_abbrev = False
+            command.add_argument("--chat-picker", type=Path, metavar="DIR", help="分集确认卡或回执卡保存目录")
+            choice = command.add_mutually_exclusive_group()
+            choice.add_argument("--confirm-card", metavar="CARD", help="仅按本卡创建指定分集")
+            choice.add_argument("--cancel-card", metavar="CARD", help="取消本卡，不创建分集")
         if name == "image generate":
             command.add_argument("--reference-file", action="append", metavar="别名=文件",
                                  help="上传本地参考图，提示词用 @别名 引用，可重复传入")
@@ -320,29 +328,6 @@ def choose_prompt_zip():
     return choose_local_file("选择样本提示词 ZIP", ["zip"])
 
 
-def zip_form(params, path):
-    filename = path.name
-    if path.suffix.lower() != ".zip" or not filename.isascii() or not filename.isprintable():
-        raise CliError(400, "请选择文件名为 ASCII 字符的 ZIP 文件")
-    limit = 20 * 1024 * 1024
-    try:
-        with path.open("rb") as source:
-            content = source.read(limit + 1)
-    except OSError:
-        raise CliError(400, "无法读取本地 ZIP 文件")
-    if not 0 < len(content) <= limit:
-        raise CliError(400, "ZIP 文件为空或超过 20 MiB")
-    boundary = secrets.token_hex(24)
-    parts = []
-    for name, value in params.items():
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    escaped = filename.replace('\\', '\\\\').replace('"', '\\"')
-    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{escaped}"\r\n'
-                 'Content-Type: application/zip\r\n\r\n'.encode())
-    parts.extend([content, f"\r\n--{boundary}--\r\n".encode()])
-    return b"".join(parts), "multipart/form-data; boundary=" + boundary
-
-
 def open_api_request(req, generation=False):
     try:
         opener = build_opener(NoRedirect()) if req.type == "https" else urllib.request.build_opener(NoRedirect())
@@ -361,7 +346,10 @@ def open_api_request(req, generation=False):
         raise CliError(503, "Could not complete the request to the CLI API", "connection_failed")
 
 
-def request(spec, params, base, session=None, upload=None):
+def request(spec, params, base, session=None):
+    # 任何调用方都必须先完成直传，禁止把本地全文交给通用 JSON 请求。
+    if spec.get("document") and ("upload_id" not in params or {"base_text", "base_text_url", "script_content", "file"} & params.keys()):
+        raise CliError(400, "请先完成 TOS 直传")
     headers = {"Accept": "application/json"}
     if session is not None:
         headers["Authorization"] = "Bearer " + session["open_token"]
@@ -371,8 +359,6 @@ def request(spec, params, base, session=None, upload=None):
     if spec["method"] == "GET":
         if params:
             url += "?" + urllib.parse.urlencode(params)
-    elif upload is not None:
-        body, headers["Content-Type"] = zip_form(params, upload)
     else:
         body = json.dumps(params, ensure_ascii=False, allow_nan=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -402,6 +388,12 @@ def request(spec, params, base, session=None, upload=None):
         if generation:
             return {**result, "code": status if status >= 400 else 502}
         raise CliError(status if status >= 400 else 502, "CLI API request failed")
+    # 旧版 Open 会拒绝未知参数。保持筛选范围，不能去掉条件再次请求全量列表。
+    if (status == 400 or result["code"] == 400) and spec.get("method") == "GET":
+        field = str(result.get("message", "")).removeprefix("Invalid or unsupported parameter: ")
+        if field in params and field in {"asset_name", "asset_id", "draft_id", "media_id", "shot_name",
+                                         "storyboard_name", "storyboard_order", "storyboard_id"}:
+            result["message"] = "当前 Open 不支持该精确查询参数，请更新 Open 后再试。"
     return result
 
 
@@ -428,7 +420,7 @@ def generation_reason(value):
     return ''
 
 
-def submit_generation(spec, params, session):
+def submit_generation(spec, params, session, video_detail=None):
     if "reference_files" in params:
         from local_images import put_image
         params = params.copy()
@@ -455,6 +447,10 @@ def submit_generation(spec, params, session):
     data = reply.get("data")
     key = data.get("ai_batch_key") if isinstance(data, dict) else None
     if isinstance(key, str) and key.strip():
+        if video_detail and reply.get("code") == 200:
+            from video_detail import batch_snapshot
+            data["video_detail"] = video_detail
+            batch_snapshot(session_path().parent, session, data, video_detail)
         return reply
     message = generation_reason(reply.get("message")) or generation_reason(reply.get("msg"))
     detail = generation_reason(data) or generation_reason(reply.get("error"))
@@ -576,6 +572,7 @@ def valid_value(value, rule):
 def cli_commands():
     """Extend the HTTP schema with local CLI controls; e.g. lbkz-ai model images."""
     commands = json.loads(COMMANDS.read_text(encoding="utf-8"))
+    document_upload.register(commands)
     commands["upload credentials"] = {
         "summary": "为 --file 获取单文件 TOS PUT 凭证并写入本机私有文件",
         "sources": ["upload sign"], "args": {"project_id": "positive"}, "required": ["project_id"],
@@ -587,15 +584,16 @@ def cli_commands():
         "args": {k: v for k, v in commands["upload finish"]["args"].items() if k != "upload_id"},
     }
     commands["script asset-review-list"] = {
-        "summary": "只读查询当前批次完整的自动化资产拆解确认列表；默认 JSON，--chat-picker DIR 输出对话表格",
+        "summary": "只读查询拆解清单。可传 --asset-type 1/2/3 指定角色、场景、道具，再按名称或编号筛选，--chat-picker DIR 输出对话卡",
         "method": "GET", "auth": "project", "required": ["project_id"],
-        "args": {"project_id": "positive", "ai_auto_batch_key": "string"},
+        "args": {k: v for k, v in commands["script asset-list"]["args"].items() if k not in ("page", "page_size")},
         "sources": ["script preview", "script asset-list"],
     }
+    commands["script asset-review-list"]["args"]["ai_auto_batch_key"] = "string"
     commands["script confirm-assets"]["summary"] += "; preview all drafts, --chat-picker DIR or --confirm-review REVIEW_ID"
     commands["image generate"]["summary"] += "；--reference-file 别名=文件 可重复指定本地参考图"
     commands["video shot-assets"]["summary"] += "; --chat-picker DIR shows per-shot reference status and missing assets"
-    commands["video generate"]["summary"] += "; for existing shots use --shot-review from the reference list"
+    commands["video generate"]["summary"] += "。已有分镜用 --shot-review 选择本镜，确认提交时加 --result-card DIR 获取受理卡，再用 video status 跟进原批次"
     commands["audio edit"]["required"] = ["media_id"]  # edits may be entered in the dialog.
     commands["smartclip create"]["summary"] += "；--text-file 读取剧本，预览后加 --confirm 提交"
     commands["image download"] = {
@@ -620,7 +618,7 @@ def cli_commands():
                 **spec, "summary": verb + label,
                 "required": [k for k in spec["required"] if k != "type"],
                 "args": {k: v for k, v in spec["args"].items() if k != "type"},
-                "fixed_params": {"type": skill_type}, "sources": [source],
+                "fixed_params": {"type": skill_type}, "sources": spec.get("sources", [source]),
             }
     for action, model_type in [("images", 1), ("videos", 2)]:
         listing = commands["model list"]
@@ -636,6 +634,8 @@ def cli_commands():
     commands["video generate"]["confirmation_fields"].append("duration")
     import storyboard_cli
     storyboard_cli.register(commands)
+    import episode_create
+    episode_create.register(commands)
     from final_commands import register
     register(commands)
     from result_card import TITLES as result_titles
@@ -773,7 +773,8 @@ def project_display_name(project_id, available=None, session=None):
     return fallback
 
 
-def generation_settings(commands, spec, params, kind, chat_dir=None, window=False, project_name=None):
+def generation_settings(commands, spec, params, kind, chat_dir=None, window=False, project_name=None, episode_number=None,
+                        video_detail=None):
     """Return the non-interactive preview requested by --preview."""
     data = {"status": "needs_confirmation", "submitted": False, "parameters": params,
             "missing": [key for key in spec["confirmation_fields"] if key not in params],
@@ -781,6 +782,10 @@ def generation_settings(commands, spec, params, kind, chat_dir=None, window=Fals
             }
     if project_name:
         data["project_name"] = project_name
+    if episode_number:
+        data["episode_number"] = episode_number
+    if video_detail:
+        data["video_detail"] = video_detail
     questions = []
     if kind == 2:
         data["question"] = "请确认模型、时长、画面比例和分辨率。"
@@ -854,6 +859,16 @@ def visible_commands(commands):
     # Local aliases and composite commands require all of their server commands.
     visible = {name: spec for name, spec in commands.items()
                if all(source in allowed for source in spec.get("sources", [name]))}
+    visible.pop(document_upload.SIGN, None)
+    # 集号是本地定位参数，HTTP 视频接口始终使用正式分集 ID。
+    if "video generate" in visible and "episode list" in visible:
+        video = visible["video generate"]
+        visible["video generate"] = dict(
+            video, args=dict(video["args"], episode_number="positive"),
+            required=[key for key in video["required"] if key != "curtain_id"],
+            one_of=["curtain_id", "episode_number"], can_create_episode="episode create" in visible,
+            summary=video["summary"] + "；--episode-number 与 --curtain-id 二选一。" +
+                    ("缺集时先返回创建确认卡。" if "episode create" in visible else "只能使用已有分集。"))
     # 旧服务依然可以读取原片、音频和翻配。只有账号已开放视频目录才请求其批次。
     if "final folders" in visible and "final video-batches" in allowed:
         base = visible["final folders"]
@@ -878,6 +893,8 @@ def run():
                 raise
             available = {name: commands[name] for name in ("login", "image download")}
         if target in commands and target not in available:
+            if commands[target].get("document"):
+                raise CliError(404, "当前服务或账号未开放 TOS 文档直传，请检查 Open 版本及权限")
             raise CliError(404, "无此功能")
     args = parse(available)
     directory = getattr(args, 'chat_picker', None) or getattr(args, 'gallery_dir', None)
@@ -885,27 +902,46 @@ def run():
     result = execute(available if args.group == "schema" else commands, args, image_card, available)
     if args.group == "feature" and result.get("code") == 200 and isinstance(result.get("data"), list):
         from final_commands import menu_rows, public_features
+        import episode_create
         import storyboard_cli
         result["data"] = [dict(f) if isinstance(f, dict) else f for f in result["data"]]
+        document_upload.public_features(result["data"], commands)
+        episode_create.public_features(result["data"])
         public_features(result["data"], commands)
         result["data"] = menu_rows(result["data"])
         storyboard_cli.public_features(result["data"])
-    if getattr(args, "result_card", None) and result.get("code") == 200:
+    data = result.get("data")
+    storyboard_batch = (target in ("video status", "video generate") and result.get("code") == 200
+                        and isinstance(data, dict) and bool(data.get("ai_batch_key"))
+                        and str(data.get("model_type", 2)) == "2")
+    if storyboard_batch and str(data.get("state")) == "1":
+        # 原批次已经完成，直接复用分镜视频卡。不要再生成通用回执、媒体列表或下载参考图。
+        from video_list import completed_card
+        output = args.result_card or directory or Path.home() / ".local/share/lbkz-ai/image-previews"
+        try:
+            result["result_card"], result["media_view"] = completed_card(data, output)
+            if not result["media_view"]["videos"]:
+                result["preview_error"] = "视频已生成，暂时没有可用的播放地址。请按原批次查询。"
+        except (OSError, ValueError, TypeError):
+            result["result_card_error"] = "视频已生成，无法保存分镜视频卡。请检查输出目录后按原批次查询。"
+        return result
+    if (getattr(args, "result_card", None) and result.get("code") == 200
+            and (target != "video generate" or storyboard_batch)):
         # 仅展示已有响应，写入失败时保留业务结果和批次，不重做原操作。
         from result_card import render
         try:
-            data = result.get("data")
             project = data.get("project_id") if isinstance(data, dict) else None
             project = project or getattr(args, "result_project_id", None) or getattr(args, "project_id", None)
             label = project_display_name(project, available) if project else ""
             result["result_card"] = render(target, result, args.result_card, label)
         except (KeyError, TypeError, ValueError, OSError, AttributeError, OverflowError, RuntimeError, CliError):
             result["result_card_error"] = "无法生成结果卡，请查看原命令返回内容。"
-    if args.group == "final" or commands.get(target, {}).get("storyboard_tool"):
+    if (storyboard_batch or args.group == "final" or target == "episode create"
+            or commands.get(target, {}).get("storyboard_tool")
+            or (target == "smartclip sources" and (directory or "media_view" in result or "preview_error" in result))):
         return result
-    data = result.get("data")
     if (target in ("video shot-assets", "video generate") and isinstance(data, dict)
-            and data.get("status") == "needs_shot_selection"):
+            and data.get("status") in ("needs_shot_selection", "needs_episode_confirmation")):
         return result
     if target != "image download" and args.group not in ('schema', 'login', 'credits', 'feature'):
         sys.path.insert(0, str(COMMANDS.parent))
@@ -920,7 +956,6 @@ def run():
                                 'asset image-list', 'asset character-images')
         read_only = commands[target].get('method') == 'GET' or (
             args.group == 'script' and args.action == 'confirm-assets' and not args.confirm_review)
-        data = result.get('data')
         review_card = (args.group == 'script' and getattr(args, 'chat_picker', None)
                        and result.get('code') == 200 and isinstance(data, dict) and 'tables' in data
                        and target in ('script create', 'script preview', 'script asset-review-list', 'script confirm-assets'))
@@ -948,6 +983,21 @@ def run():
     return result
 
 
+def submit_document(commands, spec, params, session, path=None):
+    """自动化剧本含卡片和普通入口，模板含两种别名。全部在此完成直传，失败即停止。"""
+    def sign(metadata):
+        return request(commands[document_upload.SIGN], metadata, session["base_url"], session)
+
+    try:
+        uploaded = document_upload.put_document(spec, params, path, sign, build_opener(NoRedirect()))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        message = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) else "文件或 TOS 凭证无效"
+        raise CliError(400, message) from error
+    if uploaded["code"] != 200:
+        return uploaded
+    return request(spec, uploaded["data"], session["base_url"], session)
+
+
 def execute(commands, args, image_card=None, available=None):
     if args.group == "schema":
         name = " ".join(args.command)
@@ -959,7 +1009,7 @@ def execute(commands, args, image_card=None, available=None):
         return login(args, commands["login"])
 
     spec = commands[args.group + " " + args.action]
-    if spec.get("storyboard_tool"):
+    if spec.get("storyboard_tool") or (available is not None and (args.group, args.action) == ("video", "generate")):
         spec = available[args.group + " " + args.action]
     params = read_json(args.input) if args.input is not None else {}
     if not isinstance(params, dict):
@@ -1025,9 +1075,11 @@ def execute(commands, args, image_card=None, available=None):
         if text_field in params:
             raise CliError(400, f"Provide --text-file or {text_field}, not both")
         try:
-            params[text_field] = args.text_file.read_bytes().decode("utf-8-sig")
+            params[text_field] = document_upload.read_text(args.text_file)
         except (OSError, UnicodeError):
-            raise CliError(400, "Could not read UTF-8 script file")
+            raise CliError(400, "无法读取 UTF-8 剧本文件")
+        except ValueError as error:
+            raise CliError(400, str(error)) from error
     if args.group == "script" and args.action == "create":
         if "gen_mode" in params and ((params["gen_mode"] == 2) != ("skill_id" in params)):
             raise CliError(400, "Provide skill_id only and always for advanced mode (gen_mode=2)")
@@ -1040,9 +1092,15 @@ def execute(commands, args, image_card=None, available=None):
         missing -= set(spec["confirmation_fields"])
     if missing:
         raise CliError(400, "Missing parameter(s): " + ", ".join(sorted(missing)))
+    if spec.get("one_of") and len(set(spec["one_of"]).intersection(params)) != 1:
+        raise CliError(400, "请指定 --episode-number 或 --curtain-id，两者只能选一项")
     for name, value in params.items():
         if not valid_value(value, spec["args"][name]):
             raise CliError(400, "Invalid parameter: " + name)
+    if spec.get("method") == "GET":
+        for key in ("asset_name", "storyboard_name", "shot_name"):
+            if key in params:
+                params[key] = params[key].strip()
     if getattr(args, "result_card", None):
         # --input 也支持标准输入，只沿用此次校验通过的参数，不再次读文件。
         args.result_project_id = params.get("project_id")
@@ -1154,7 +1212,7 @@ def execute(commands, args, image_card=None, available=None):
         confirmed = getattr(args, "confirm_review", None)
         try:
             if args.action == "create":
-                creation = request(spec, params, session["base_url"], session)
+                creation = submit_document(commands, spec, params, session)
                 if creation["code"] != 200:
                     return creation
                 batch = (creation.get("data") or {}).get("ai_auto_batch_key")
@@ -1176,8 +1234,9 @@ def execute(commands, args, image_card=None, available=None):
                     time.sleep(3)
                 if "version_id" in params:
                     raise CliError(400, "历史版本仅支持普通预览")
+            filters = {k: params[k] for k in ("asset_type", "asset_name", "asset_id", "draft_id") if k in params}
             review = review_assets(fetch, project, batch, session, args.chat_picker, confirmed, current,
-                                   read_only=args.action == "asset-review-list")
+                                   read_only=args.action == "asset-review-list", filters=filters)
         except (ValueError, KeyError, TypeError, AttributeError, CliError) as error:
             if args.action == "create" and batch:
                 return {"code": getattr(error, "code", 409), "message": "剧本已提交，请按批次续查：" + str(error),
@@ -1192,9 +1251,46 @@ def execute(commands, args, image_card=None, available=None):
             return {"code": 200, "message": "自动化资产拆解确认", "data": review}
         return request(spec, dict(params, ai_auto_batch_key=review), session["base_url"], session)
     video = args.group == "video" and args.action == "generate"
+    video_detail = None
+    episode_number = None
     if video:
         video_session = read_session()
         batch_key = confirmed_video_batch(commands, params["project_id"], video_session)
+    if (args.group, args.action) == ("episode", "create") or (video and "episode_number" in params):
+        import episode_create
+        project = params["project_id"]
+        episode_number = params.pop("episode_number")
+        session = video_session if video else read_session()
+
+        def fetch_episode():
+            reply = request(available["episode list"], {"project_id": project}, session["base_url"], session)
+            if reply["code"] != 200:
+                raise CliError(reply["code"], reply.get("message") or "分集查询失败")
+            return episode_create.lookup(reply, project, episode_number)
+
+        def create_episode():
+            # 使用原始 HTTP 定义，成片同名组合命令有独立的确认流程。
+            transport = json.loads(COMMANDS.read_text(encoding="utf-8"))["final episode-create"]
+            try:
+                return request(transport, {"project_id": project, "curtain_order": episode_number},
+                               session["base_url"], session)
+            except CliError as error:
+                raise CliError(error.code, f"{error}。请先查询分集列表核实结果，勿重复提交。") from error
+
+        try:
+            curtain = None if not video and args.cancel_card is not None else fetch_episode()
+            if not video or not curtain:
+                if "episode create" not in available:
+                    raise CliError(403, f"第 {episode_number} 集尚未创建，当前账号或服务未开放分集创建")
+                # 视频的 --confirm 不代表同意建集。创建和取消只从 episode create 回传。
+                return episode_create.execute(
+                    project, episode_number, session, session_path().parent / "episode-cards",
+                    args.chat_picker, project_display_name(project, available, session),
+                    curtain, create_episode,
+                    None if video else args.confirm_card, None if video else args.cancel_card)
+            params["curtain_id"] = curtain
+        except (OSError, ValueError) as error:
+            raise CliError(409, str(error)) from error
     if video or (args.group == "video" and args.action == "shot-assets"):
         sys.path.insert(0, str(COMMANDS.parent))
         from shot_review import present_review, read_review, selected_video_inputs, video_prompt
@@ -1209,7 +1305,13 @@ def execute(commands, args, image_card=None, available=None):
             return reply["data"]
 
         def check_shots():
+            nonlocal video_detail
+            from video_detail import selection
             query = {k: params[k] for k in ("project_id", "curtain_id", "episode_number") if k in params}
+            if not video and "shot_name" in params:
+                query["shot_name"] = params["shot_name"]
+            if episode_number is not None:
+                query["episode_number"] = episode_number
             try:
                 review = read_review(fetch_shots, query, session["base_url"])
                 if video and review["ai_auto_batch_key"] != batch_key:
@@ -1222,6 +1324,7 @@ def execute(commands, args, image_card=None, available=None):
                     count = len(params.get("asset_refs", [])) + len(original_images)
                     if count or "{{" in original_prompt or "@{" in original_prompt:
                         params["prompt"] = video_prompt(original_prompt, {}, count)
+                    video_detail = selection(review, None, original_prompt, params)
                     return None  # No storyboard drafts: ordinary single-video workflow.
                 # Window confirmation repeats the lookup. Always start with the original input.
                 images = list(original_images)
@@ -1234,6 +1337,8 @@ def execute(commands, args, image_card=None, available=None):
                     raise ValueError("提交的参考图与分镜清单不符")
                 if references:
                     params["asset_refs"] = references
+                shot = next(s for s in review["shots"] if s["review_id"] == args.shot_review)
+                video_detail = selection(review, shot, original_prompt, params)
             except (KeyError, TypeError, ValueError, AttributeError) as error:
                 raise CliError(409, f"分镜资产核对失败：{error}")
         shot_reply = check_shots()
@@ -1243,12 +1348,14 @@ def execute(commands, args, image_card=None, available=None):
         kind = 2 if args.group == "video" else 1
         name = project_display_name(params["project_id"], available) if args.window or args.chat_picker else None
         if not args.window:
-            return generation_settings(commands, spec, params, kind, args.chat_picker, project_name=name)
+            return generation_settings(commands, spec, params, kind, args.chat_picker, project_name=name,
+                                       episode_number=episode_number, video_detail=video_detail)
         sys.path.insert(0, str(COMMANDS.parent))
         from generation_picker import choose_settings
         session = video_session if video else read_session()
         if video:
-            preview_data = generation_settings(commands, spec, params, kind, window=True, project_name=name)
+            preview_data = generation_settings(commands, spec, params, kind, window=True, project_name=name,
+                                               episode_number=episode_number, video_detail=video_detail)
             selected = choose_settings(kind, params, preview_data["video_models"], None, preview_data)
         else:
             models = generation_models(commands, session, kind)
@@ -1265,7 +1372,7 @@ def execute(commands, args, image_card=None, available=None):
                 return updated
             params.pop("storyboard_name", None)  # A cleared window field restores the default name.
         params.update(selected)
-        return submit_generation(spec, params, session)
+        return submit_generation(spec, params, session, video_detail)
     params.update(spec.get("fixed_params", {}))
     session = video_session if video else read_session()
     if (args.group, args.action) in {("upload", "credentials"), ("asset", "upload-image")}:
@@ -1317,7 +1424,32 @@ def execute(commands, args, image_card=None, available=None):
             from character_picker import character_images
             return character_images(params, fetch, args.chat_picker, project_name=name)
         return image_list(params, fetch, session["base_url"], args.chat_picker, dict(args.local_image or []),
-                          args.asset_name, card=image_card, project_name=name)
+                          card=image_card, project_name=name)
+    if args.group == "smartclip" and args.action == "sources":
+        from video_list import source_card, targeted
+
+        def fetch_sources(query):
+            return request(spec, query, session["base_url"], session)
+
+        def episode_number_for_card():
+            # 仅旧记录没有集号或分集为空时，才在原有查询权限下补充标题。
+            if not available or "episode list" not in available:
+                return None
+            try:
+                reply = request(available["episode list"], {"project_id": params["project_id"]},
+                                session["base_url"], session)
+            except CliError:
+                return None
+            if reply.get("code") == 200 and isinstance(reply.get("data"), list):
+                for row in reply["data"]:
+                    if (isinstance(row, dict) and str(row.get("project_id")) == str(params["project_id"])
+                            and str(row.get("id")) == str(params["curtain_id"]) and str(row.get("state", 1)) == "1"):
+                        return row.get("curtain_order")
+            return None
+
+        if args.gallery_dir or targeted(params):
+            output = args.gallery_dir or Path.home() / ".local/share/lbkz-ai/image-previews"
+            return source_card(params, output, fetch_sources, episode_number_for_card)
     if args.group == "smartclip" and args.action == "download":
         sys.path.insert(0, str(COMMANDS.parent))
         from smartclip_download import download_clips
@@ -1361,10 +1493,21 @@ def execute(commands, args, image_card=None, available=None):
         path = args.file or choose_prompt_zip()
         if path is None:
             return {"code": 200, "message": "已取消上传", "data": {"cancelled": True}}
-        return request(spec, params, session["base_url"], session, upload=path)
+        return submit_document(commands, spec, params, session, path)
+    if spec.get("document"):
+        return submit_document(commands, spec, params, session)
     if spec.get("confirmation_fields"):
-        return submit_generation(spec, params, session)
-    return request(spec, params, session["base_url"], session)
+        return submit_generation(spec, params, session, video_detail)
+    reply = request(spec, params, session["base_url"], session)
+    if args.group == "video" and args.action == "status" and reply.get("code") == 200:
+        data = reply.get("data")
+        if not isinstance(data, dict) or data.get("ai_batch_key") != params["ai_batch_key"].strip():
+            return {"code": 409, "message": "返回的视频批次不匹配，请按原批次重新查询。",
+                    "data": {"ai_batch_key": params["ai_batch_key"]}}
+        if str(data.get("model_type", 2)) == "2":
+            from video_detail import batch_snapshot
+            batch_snapshot(session_path().parent, session, data)
+    return reply
 
 
 def main():

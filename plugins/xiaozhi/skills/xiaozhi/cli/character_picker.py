@@ -19,8 +19,15 @@ def character_images(params, fetch, directory=None, *, project_name="当前项�
             item['thumbnail_url'] = media_url(item.get('thumbnail_url'), domain) or item['media_url']
             item['image_number'] = next(numbers) if item['thumbnail_url'] else None
         portrait = next((i for i in row['images'] if i['label'] in ('头像', '主视觉')), {})
-        row['cover'] = portrait.get('thumbnail_url') or media_url(row.get('cover'), domain)
+        row['cover'] = (row['images'][0]['thumbnail_url'] if 'media_id' in params else
+                        portrait.get('thumbnail_url') or media_url(row.get('cover'), domain))
         characters.append(row)
+    if any(key in params for key in ('asset_name', 'asset_id', 'media_id')):
+        if not characters:
+            return {'code': 404, 'message': '未找到指定的角色或图片。', 'data': None}
+        if len(characters) > 1:
+            return {'code': 409, 'message': '匹配多个角色，请指定角色资产编号。',
+                    'data': {'asset_ids': [row['character_id'] for row in characters]}}
     data = {'project_id': project, 'project_name': project_name, 'characters': characters}
     directory = directory or Path.home() / '.local/share/lbkz-ai/image-previews'
     template = Path(__file__).with_name('character_picker.html').read_text(encoding='utf-8')
