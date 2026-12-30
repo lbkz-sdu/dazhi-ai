@@ -377,14 +377,7 @@ function studio() {
             ? { file: file.value, episode: +ep.value, version: d.next_version }
             : { dir: file.value, version: d.next_version };
       } else if (action === 'transcode') {
-        const codec = select(el(controls, 'label', '视频编码'), '视频编码', [
-          ['H264', 'H.264'],
-          ['H265', 'H.265'],
-        ]);
-        const target = field(controls, '目标码率 Mbps', 4.5, 'number'),
-          peak = field(controls, '峰值码率 Mbps', 5, 'number');
-        target.step = peak.step = '0.1';
-        read = () => ({ codec: codec.value, target_bitrate_mbps: +target.value, max_bitrate_mbps: +peak.value });
+        note(controls, '每条视频单独输出。');
       } else if (action === 'stitch') {
         const name = field(controls, '拼接文件名（选填）');
         read = () => (name.value.trim() ? { names: [name.value.trim()] } : {});
@@ -627,10 +620,7 @@ function studio() {
         param('拼接输出', d.planned + ' 条');
         if (total === 1 && seconds) param('预计时长', clock(seconds));
       }
-      if (key === 'transcode') {
-        param('视频编码', cfg.codec);
-        param('目标 / 峰值码率', cfg.target_bitrate_mbps + ' / ' + cfg.max_bitrate_mbps + ' Mbps');
-      }
+      if (key === 'transcode') param('预计输出', count + ' 个文件');
       if (key === 'watermark')
         param('不透明度', cfg.watermark_opacity != null ? cfg.watermark_opacity + '%' : '沿用原设置');
       if (key === 'auto-bgm') {
@@ -813,8 +803,6 @@ function studio() {
       if (total > 1)
         note(group, [v.inputs_view.length + ' 条视频', duration(v), points(v.integral)].filter(Boolean).join('  ·  '));
       const opts = v.body.options || {};
-      if (key === 'transcode' && total > 1)
-        note(group, [opts.codec, opts.target_bitrate_mbps + ' / ' + opts.max_bitrate_mbps + ' Mbps'].join(' · '));
       if (key === 'watermark' && total > 1)
         note(
           group,

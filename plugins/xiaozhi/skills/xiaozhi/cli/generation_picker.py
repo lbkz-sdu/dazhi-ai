@@ -27,6 +27,9 @@ def picker_config(preview, kind, batch_summary=None):
     models = preview["image_models" if kind == 1 else "video_models"]
     target = next((label + " #" + str(params[key]) for key, label in
                    (("draft_id", "草稿"), ("asset_id", "资产"), ("curtain_id", "分集")) if key in params), "")
+    episode = preview.get("episode_number") or (preview.get("video_detail") or {}).get("episode_number")
+    if kind == 2 and episode:
+        target = f"第 {episode} 集"
     project = preview.get("project_name") or "当前项目"
     context = " · ".join(filter(None, (project, target)))
     if params.get("reference_files") and params.get("ai_media_second_type"):
@@ -37,12 +40,14 @@ def picker_config(preview, kind, batch_summary=None):
     if batch_summary:
         heading = "批量生成资产图片"
         context = f"{project} · {batch_summary}"
+    shot_name = (preview.get("video_detail") or {}).get("shot_name")
     return {
         "video": kind == 2,
         "heading": heading,
         "references": reference_summary(params),
+        "video_detail": preview.get("video_detail") if kind == 2 else None,
         "context": context,
-        "target": f"{context} · {media}",
+        "target": " · ".join(filter(None, (context, shot_name, media))),
         "models": [[str(row["id"]), model_label(row)] for row in models],
         "videoConfigs": {str(row["id"]): row.get("video_config") or {} for row in models} if kind == 2 else {},
         "sizes": preview["resolutions_by_model"],
@@ -52,11 +57,16 @@ def picker_config(preview, kind, batch_summary=None):
 
 
 def render_picker(config, picker_id):
+    from video_detail import render_detail
+    config = config.copy()
+    detail = config.pop("video_detail", None)
     # JSON is embedded in a script element. Escape markup even in catalog labels.
     payload = json.dumps(config, ensure_ascii=True).replace("<", "\\u003c")
     template = Path(__file__).with_name("generation_chat_picker.html").read_text(encoding="utf-8")
     template = template.replace("__CARD_CSS__", card_css()).replace("__STUDIO__", card_script())
-    return template.replace("__PICKER_ID__", picker_id).replace("__CONFIG__", payload)
+    # 提示词和模型名都可能包含模板标记，分别填入两个区段，不做二次替换。
+    before, _, after = template.replace("__PICKER_ID__", picker_id).partition("__VIDEO_DETAIL__")
+    return before + (render_detail(detail) if detail else "") + after.replace("__CONFIG__", payload)
 
 
 def write_chat_picker(directory, preview, kind, batch_summary=None):
@@ -81,7 +91,7 @@ def choose_settings(kind, params, models, resolutions, video_preview=None, *, pr
     if video_preview is not None:
         config = picker_config(video_preview, kind)
         config["window"] = True
-        if params.get("prompt"):
+        if params.get("prompt") and not config.get("video_detail"):
             config["context"] += " · " + params["prompt"]
         fragment = render_picker(config, "generation-window")
         page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'

@@ -16,10 +16,10 @@ NAMES = ('storyboard_name', 'storyboard_alias', 'asset_name', 'label', 'name', '
          'prop_name', 'location_l3', 'ai_media_second_type', 'project_name', 'ai_project_name')
 
 
-def collect_media(value, default_kind, domain='', parent=''):
+def collect_media(value, default_kind, domain='', parent='', storyboard=False):
     if isinstance(value, list):
         for item in value:
-            yield from collect_media(item, default_kind, domain, parent)
+            yield from collect_media(item, default_kind, domain, parent, storyboard)
         return
     if not isinstance(value, dict):
         return
@@ -36,7 +36,7 @@ def collect_media(value, default_kind, domain='', parent=''):
         yield (name or '智能剪辑成片', identifier, '视频', '', '', value.get('message') or status)
     # Ignore callback payloads, request echoes and free-form script/prompt content.
     for key, item in value.items():
-        if key in {'call_back_info', 'parameters', 'base_info', 'send_json', 'ai_json'}:
+        if key in {'call_back_info', 'parameters', 'base_info', 'send_json', 'left_info', 'ai_json', 'video_detail'}:
             continue
         if isinstance(item, (dict, list)):
             yield from collect_media(item, default_kind, domain, name)
@@ -62,11 +62,16 @@ def collect_media(value, default_kind, domain='', parent=''):
             if not kind and not ext:
                 kind = default_kind
         if kind:
-            yield (name or ('智能剪辑成片' if key == 'clip_url' else kind), identifier, kind, url,
+            row = (name or ('智能剪辑成片' if key == 'clip_url' else kind), identifier, kind, url,
                    media_url(value.get('thumbnail_url'), domain), status or '可查看')
+            # 详情随本行传给播放器，禁止按名称、位置或图片编号跨行匹配。
+            if kind == '视频' and storyboard:
+                yield (*row, value.get('video_detail') or {})
+            else:
+                yield row
 
 
-def video_player(name, url, directory):
+def video_player(name, url, directory, detail=''):
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     title = escape(name)
@@ -79,7 +84,7 @@ def video_player(name, url, directory):
 <body class="xz-page"><main class="xz-card"><div class="shell">
 <header class="topbar"><h1>{title}</h1></header><div class="panel">
 <video controls playsinline preload="metadata" src="{escape(url, quote=True)}"></video>
-<p role="alert"></p></div></div></main><script>
+<p role="alert"></p>{detail}</div></div></main><script>
 {card_script()}
 const video = document.querySelector('video');
 function showError() {{ document.querySelector('[role=alert]').textContent = '视频加载失败，请重新查询视频后再试。'; }}
@@ -95,7 +100,8 @@ def media_view(items, directory=None, card=None):
     seen = set()
     images = []
     videos = []
-    for name, identifier, kind, url, thumbnail, status in items:
+    video_details = False
+    for name, identifier, kind, url, thumbnail, status, *details in items:
         identity = (name, identifier, kind, url)
         if identity in seen:
             continue
@@ -107,10 +113,17 @@ def media_view(items, directory=None, card=None):
         if not url:
             visual = '暂无预览'
         elif kind == '视频':
-            path = video_player(name, url, directory)
-            preview = f'[播放视频]({quote(path, safe="/")})'
+            detail = ''
+            if details:
+                from video_detail import render_detail
+                video_details = True
+                detail = render_detail(details[0])
+            path = video_player(name, url, directory, detail)
+            preview = f'[{"播放与分镜详情" if detail else "播放视频"}]({quote(path, safe="/")})'
             videos.append({'name': name, 'id': identifier, 'path': path})
             visual = f'<video controls playsinline preload="none" src="{escape(url, quote=True)}"></video>'
+            if detail:
+                visual += render_detail(details[0], expanded=False)
         else:
             number = len(images) + 1
             images.append({'image_number': number, 'id': identifier, 'name': name, 'url': url})
@@ -140,7 +153,7 @@ def media_view(items, directory=None, card=None):
         view['videos'] = videos
     if images:
         view['images'] = images
-    attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label, card=card)
+    attach_gallery(view, label[2:], gallery_headers, gallery_rows, directory, label, card=card, video_details=video_details)
     return view
 
 
@@ -210,7 +223,9 @@ def add_media_view(result, group, action, directory=None, card=None):
         # Do not use the project row's id as a visible media identifier.
         data = [{key: val for key, val in row.items() if key != 'id'}
                 for row in data if isinstance(row, dict)]
-    preview = media_view(collect_media(data, kind), directory, card=card)
+    storyboard = (group, action) == ('smartclip', 'sources') or (
+        (group, action) == ('video', 'status') and isinstance(data, dict) and data.get('model_type', 2) == 2)
+    preview = media_view(collect_media(data, kind, storyboard=storyboard), directory, card=card)
     if preview:
         result['media_view'] = preview
 

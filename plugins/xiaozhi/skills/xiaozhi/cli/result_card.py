@@ -15,6 +15,7 @@ TITLES = {
     "upload credentials": "图片上传凭证",
     "asset delete-image": "删除项目图片",
     "video rename": "修改分镜视频名称",
+    "video generate": "分镜视频生成",
     "smartclip create": "智能剪辑",
     "image upscale": "图片超分",
     "video erase-subtitles": "擦除视频字幕",
@@ -110,6 +111,8 @@ def receipt(command, data):
                 fields(("资产类型", kind), ("资产编号", data.get("asset_id")), media), "")
     if command == "video rename":
         return "已更新", fields(("视频名称", data["storyboard_name"]), ("分镜记录", data["storyboard_id"])), "仅修改显示名称。"
+    if command == "video generate" and batch[1]:
+        return "已受理", fields(batch, ("分镜记录", data.get("storyboard_id"))), "按原批次查询进度，无需重复提交。"
     if command == "credits project":
         quota = data.get("quota_integral")
         return "当前用量", fields(("已用积分", data.get("total_used_integral")),
@@ -140,6 +143,12 @@ def render(command, response, directory, project=""):
             tool = '<input type="search" placeholder="搜索当前列表" aria-label="搜索当前列表">'
     else:
         status, content, hint = receipt(command, data)
+        if (command in ("video generate", "video status") and data.get("ai_batch_key")
+                and str(data.get("model_type", 2)) == "2"):
+            # 完成时由 video_list 直接交付单镜视频卡，这里仅展示受理、进度或失败详情。
+            from video_detail import render_detail
+            detail = data.get("video_detail")
+            content += render_detail(detail, unavailable=data.get("video_detail_unavailable") and not detail)
     state = {"拆解失败": "failed", "生成失败": "failed", "已完成": "ready", "已入库": "ready",
              "已受理": "accepted", "正在生成": "accepted", "已更新": "ready",
              "已保存到本机": "ready", "待确认": "draft", "待确认资产": "draft"}.get(status, "")

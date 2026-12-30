@@ -23,6 +23,11 @@ def read_review(fetch, query, base):
         raise ValueError("分镜清单与指定集数不匹配")
     if not isinstance(data["shots"], list) or type(data["episode_number"]) is not int:
         raise ValueError("分镜列表不完整")
+    if "shot_name" in query:
+        matches = [row for row in data["shots"] if row["name"].strip() == query["shot_name"]]
+        if len(matches) != 1:
+            raise ValueError("未找到指定镜号" if not matches else "镜号重复，请核对分集及镜号")
+        data["shots"] = matches
     seen = set()
     for shot in data["shots"]:
         if type(shot["id"]) is not int or shot["id"] <= 0 or shot["id"] in seen or not isinstance(shot["assets"], list):
@@ -103,6 +108,11 @@ def video_prompt(prompt, positions, count):
     return result
 
 
+def ordered_video_assets(assets):
+    """提交参数、提示词编号和详情卡统一使用先库图、后上传图的顺序。"""
+    return [a for a in assets if a["library_type"] != 4], [a for a in assets if a["library_type"] == 4]
+
+
 def selected_video_inputs(review, review_id, prompt, image_infos=None):
     shot = next((s for s in review["shots"] if s["review_id"] == review_id), None)
     if shot is None:
@@ -112,8 +122,7 @@ def selected_video_inputs(review, review_id, prompt, image_infos=None):
     # prepareVideoReferences writes these references first, in this exact order.
     references = []
     positions = {}
-    library = [a for a in shot["assets"] if a["library_type"] != 4]
-    uploads = [a for a in shot["assets"] if a["library_type"] == 4]
+    library, uploads = ordered_video_assets(shot["assets"])
     for asset in library:
         references.append({key: asset[key] for key in ("library_type", "asset_id", "media_id")})
     for number, asset in enumerate(library + uploads, start=1):
@@ -203,7 +212,7 @@ def write_card(directory, review, previews, numbers):
         hidden = " hidden" if index else ""
         parts.append(f'<article{hidden}><h4>{escape(shot["name"])}</h4>')
         if shot["prompt"]:
-            parts.append(f'<details><summary>情节内容</summary><p>{escape(shot["prompt"])}</p></details>')
+            parts.append(f'<details open><summary>分镜提示词</summary><p>{escape(shot["prompt"])}</p></details>')
         if shot["note"]:
             parts.append(f'<p class="pill draft">{escape(shot["note"])}</p>')
         if shot["has_uploads"]:

@@ -144,13 +144,14 @@ def gallery_fragment(title, headers, rows, previews, page_size=5):
         rows=''.join(table_rows), pager=Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8'))
 
 
-def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表", card=None, page_size=5):
+def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表",
+                   card=None, page_size=5, video_details=False):
     if not rows:
         return
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fragment = gallery_fragment(title, headers, rows, {}, page_size)
-    if card is not None and headers[0] == '图号' and ('提示词' in headers or len(rows) > page_size):
+    if card is not None and (video_details or headers[0] == '图号' and ('提示词' in headers or len(rows) > page_size)):
         card.update(title=title, headers=headers, rows=rows, directory=directory, page_size=page_size)
     with tempfile.NamedTemporaryFile('w', dir=directory.resolve(), prefix='image-list-', suffix='.html',
                                      encoding='utf-8', delete=False) as gallery:

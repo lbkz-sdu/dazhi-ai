@@ -28,6 +28,18 @@
     brand.append(mark, title);
     header.prepend(brand);
   }
+  // 过期或被拦截的缩略图保留图片序号，提示词和资产编号仍可核对。
+  for (const image of root.querySelectorAll('.vd-item img')) {
+    const fallback = () => {
+      const index = document.createElement('span');
+      index.className = 'vd-index';
+      index.textContent = image.dataset.index;
+      index.title = '缩略图暂不可用';
+      image.replaceWith(index);
+    };
+    if (image.complete && !image.naturalWidth) fallback();
+    else image.addEventListener('error', fallback, {once:true});
+  }
   for (const item of root.querySelectorAll('nav button,.list-heading')) {
     const key = item.textContent.trim().slice(0,2);
     if (Object.hasOwn(icons,key)) item.prepend(icon(key));
@@ -86,4 +98,4 @@
   changes.observe(root,{childList:true,subtree:true});
   const initial = root.querySelector('.status');
   if (initial) notify(initial);
-})(document.currentScript.previousElementSibling);
+})(typeof xzCardHost === 'undefined' ? document.currentScript.previousElementSibling : xzCardHost);

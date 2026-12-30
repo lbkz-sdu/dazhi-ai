@@ -1,0 +1,84 @@
+<style>
+$css
+.xz-videos .vl-tools {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.xz-videos .vl-search {flex:1 1 185px;position:relative}
+.xz-videos .vl-search svg {position:absolute;left:13px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--muted);pointer-events:none}
+.xz-videos .vl-search input {padding-left:39px}
+.xz-videos [aria-label="列表分页"] {margin:0;gap:8px;flex-wrap:nowrap}
+.xz-videos [aria-label="列表分页"] .btn {padding:7px 13px;white-space:nowrap}
+.xz-videos [aria-label="列表分页"] span {font-size:1.04em;color:var(--ink-soft);margin-right:8px;white-space:nowrap}
+.xz-videos .vl-jump {display:flex;align-items:center;gap:6px}
+.xz-videos .vl-jump input {width:54px;padding-inline:5px;text-align:center}
+.xz-videos .vl-title {display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.xz-videos .vl-title h4 {font-size:1.14em;line-height:1.45;font-weight:600}
+.xz-videos .vl-title .pill {font-size:.87em;font-weight:500;padding:3px 9px;flex:none;color:var(--status-color,var(--muted))}
+.xz-videos .vl-meta {color:var(--muted);font-size:.92em;margin-top:3px}
+.xz-videos table {display:block;overflow:visible;border:none;background:transparent;font-size:14px}
+.xz-videos thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.xz-videos tbody,.xz-videos tr {display:grid;gap:10px}
+.xz-videos tbody tr {grid-template-columns:clamp(165px,29cqw,240px) minmax(0,1fr);gap:17px;align-items:start;padding:12px 16px 12px 12px;border-radius:var(--radius);background:var(--glass);border:1px solid var(--line)}
+.xz-videos tbody tr:hover {background:var(--glass);border-color:var(--line-strong)}
+.xz-videos tbody td {display:block;border:0;padding:0}
+.xz-videos tbody tr td[data-field]::before {display:none}
+.xz-videos td:first-child {align-self:start}
+.xz-videos td:last-child {align-self:center}
+.xz-videos video,.xz-videos .vl-wait {aspect-ratio:16/9;width:100%;background:var(--glass-edge);border-radius:9px;object-fit:contain}
+.xz-videos .vl-wait {display:grid;place-items:center;color:var(--muted)}
+.xz-videos .vl-error {color:var(--danger)}
+.xz-videos .video-detail {margin-top:7px;border-top:1px solid var(--line)}
+.xz-videos .video-detail>summary {font-size:1em;color:var(--accent);padding-block:7px 0;min-height:36px;font-weight:500}
+.xz-videos .video-detail[open]>summary {padding-bottom:4px}
+.xz-videos td .vd-item small {font-size:.85em;color:var(--ink-soft)}
+.xz-videos td .vd-item small:first-child {color:var(--accent)}
+.xz-videos td .vd-item img {width:58px;object-fit:cover}
+.xz-videos .vl-empty {text-align:center;padding:32px;background:var(--glass);border-radius:12px}
+@container (max-width:590px) {
+  .xz-videos .vl-search {flex-basis:100%}
+  .xz-videos [aria-label="列表分页"] {width:100%;justify-content:space-between}
+  .xz-videos [aria-label="列表分页"] span {margin-right:auto}
+  .xz-videos tbody tr {gap:14px}
+}
+@container (max-width:480px) {
+  .xz-videos tbody tr {grid-template-columns:minmax(0,1fr);padding:12px;gap:10px}
+  .xz-videos video {max-height:none}
+  .xz-videos [aria-label="列表分页"] {gap:5px}
+  .xz-videos [aria-label="列表分页"] .btn {padding-inline:9px}
+  .xz-videos .vl-jump input {width:46px}
+}
+@container (max-width:345px) {
+  .xz-videos [aria-label="列表分页"] {flex-wrap:wrap;justify-content:flex-start;gap:7px}
+  .xz-videos [aria-label="列表分页"] span {flex-basis:100%}
+  .xz-videos .vl-jump {margin-left:auto}
+}
+@media (pointer:coarse) {.xz-videos .video-detail>summary {min-height:44px}}
+</style>
+<section id="$root" class="xz-card xz-videos" lang="zh-CN" aria-label="分镜视频" data-page-size="$page_size">
+<div class="shell">
+<header class="topbar"><h3>分镜视频</h3><span class="context">$scope</span></header>
+<div class="vl-tools">
+  <label class="vl-search">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input type="search" placeholder="搜索镜号或分镜名" aria-label="搜索镜号或分镜名" autocomplete="off">
+  </label>
+  <div class="vl-jump" hidden>
+    <input type="text" inputmode="numeric" aria-label="跳转页码" placeholder="页码" autocomplete="off">
+    <button type="button" class="btn">跳转</button>
+  </div>
+</div>
+<p class="vl-error" role="alert" hidden></p>
+<p data-found role="status" hidden></p>
+<table aria-label="分镜视频列表">
+  <thead><tr><th>视频</th><th>分镜信息</th></tr></thead>
+  <tbody>$rows</tbody>
+</table>
+<p class="vl-empty" role="status" hidden>暂无分镜视频</p>
+</div>
+</section>
+<script>
+(() => {
+const xzCardHost = document.getElementById('$root');
+$studio
+$pager
+$script
+})();
+</script>
