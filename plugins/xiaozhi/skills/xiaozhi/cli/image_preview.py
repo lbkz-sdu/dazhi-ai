@@ -65,8 +65,8 @@ def cached_thumbnail(media_id, original, source=None):
         return ''
     parts = urlsplit(original)
     path = parts.path.lstrip('/')
-    # Upload keys include a unique server-issued object ID, shared by regional CDN hosts.
-    identity = path if re.fullmatch(r'\d+/uploads/\d+/[a-f0-9]{32}\.\w+', path) else original
+    # Upload keys include a unique object ID, shared by regional CDN hosts.
+    identity = path if re.fullmatch(r'(?:\d+/uploads/\d+|cli/\d+/image/[a-f0-9]{32}/[a-f0-9]{64})/[a-f0-9]{32}\.\w+', path) else original
     key = hashlib.sha256(identity.encode()).hexdigest()
     folder = Path.home() / '.local/share/lbkz-ai/image-previews/thumbnails'
     target = folder / f'{media_id}-{key}.png'

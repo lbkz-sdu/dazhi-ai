@@ -28,6 +28,7 @@ COMMANDS = Path(__file__).resolve().parents[1] / "cli" / "commands.json"
 sys.path.insert(0, str(COMMANDS.parent))
 from http_transport import build_opener
 import document_upload
+import tos_upload
 
 
 def release_info():
@@ -140,6 +141,13 @@ def parse(commands):
             command.add_argument("--chat-picker", type=Path, metavar="DIR", help="拆解就绪后返回对话内的资产确认表")
         if name in ("script create", "smartclip create"):
             command.add_argument("--text-file", type=Path, help="Read the full UTF-8 script")
+        if name == "script reset":
+            command.allow_abbrev = False
+            command.add_argument("--chat-picker", type=Path, metavar="DIR", help="重置确认卡或回执卡输出目录")
+            command.add_argument("--text-file", type=Path, metavar="TXT", help="替换剧本的 UTF-8 文件，省略则沿用原文")
+            action = command.add_mutually_exclusive_group()
+            action.add_argument("--confirm-card", help="确认本次重置预览编号")
+            action.add_argument("--cancel-card", help="取消本次重置预览编号")
         if name == "script regenerate":
             command.add_argument("--all-episodes", action="store_true", help="重新生成项目全部分集的分镜剧本")
             command.add_argument("--confirm", action="store_true", help="按指定范围提交分镜剧本重生成")
@@ -347,14 +355,19 @@ def open_api_request(req, generation=False):
 
 
 def request(spec, params, base, session=None):
+    if spec.get("local_tos_sign"):
+        return tos_upload.prepare(params, base, session, lambda query: request(
+            {"path": spec["path"], "method": spec["method"]}, query, base, session))
     # 任何调用方都必须先完成直传，禁止把本地全文交给通用 JSON 请求。
-    if spec.get("document") and ("upload_id" not in params or {"base_text", "base_text_url", "script_content", "file"} & params.keys()):
+    if spec.get("document") and ((spec["document"] != "reset" and
+                                  document_upload.URL_FIELDS[spec["document"]] not in params)
+                                 or {"base_text", "script_content", "file"} & params.keys()):
         raise CliError(400, "请先完成 TOS 直传")
     headers = {"Accept": "application/json"}
     if session is not None:
         headers["Authorization"] = "Bearer " + session["open_token"]
         headers["x-login-token"] = session["login_token"]
-    url = base + "/cli/v1" + spec["path"]
+    url = base + ("" if spec["path"] == tos_upload.PATH else "/cli/v1") + spec["path"]
     body = None
     if spec["method"] == "GET":
         if params:
@@ -420,12 +433,12 @@ def generation_reason(value):
     return ''
 
 
-def submit_generation(spec, params, session, video_detail=None):
+def submit_generation(spec, params, session, video_detail=None, commands=None):
     if "reference_files" in params:
-        from local_images import put_image
+        from local_images import put_image, upload_ref
         params = params.copy()
         uploads = []
-        commands = cli_commands()
+        commands = commands or cli_commands()
 
         def sign_image(command, query):
             return request(commands[command], query, session["base_url"], session)
@@ -438,7 +451,7 @@ def submit_generation(spec, params, session, video_detail=None):
                 raise CliError(getattr(error, "code", 400), f"参考图 @{alias} 上传失败：{error}") from error
             if uploaded["code"] != 200:
                 return {**uploaded, "message": f"参考图 @{alias} 上传失败：" + uploaded["message"]}
-            uploads.append({"alias": alias, "upload_id": uploaded["data"]["upload_id"]})
+            uploads.append({"alias": alias, **upload_ref(uploaded["data"])})
         params["reference_uploads"] = uploads
     try:
         reply = request(spec, params, session["base_url"], session)
@@ -491,9 +504,9 @@ def valid_value(value, rule):
         return True
     if rule == "upload_refs":
         return isinstance(value, list) and bool(value) and all(
-            isinstance(item, dict) and set(item) == {"alias", "upload_id"}
+            isinstance(item, dict) and set(item) == {"alias", "image_url"}
             and isinstance(item["alias"], str) and re.fullmatch(r"[\w.-]+", item["alias"])
-            and isinstance(item["upload_id"], str) and re.fullmatch(r"[0-9a-f]{32}", item["upload_id"])
+            and valid_value(item["image_url"], "url")
             for item in value)
     if rule == "id_list":
         return isinstance(value, list) and bool(value) and all(valid_value(item, "positive") for item in value)
@@ -572,6 +585,9 @@ def valid_value(value, rule):
 def cli_commands():
     """Extend the HTTP schema with local CLI controls; e.g. lbkz-ai model images."""
     commands = json.loads(COMMANDS.read_text(encoding="utf-8"))
+    # 对话只开放本机文件签名。GET 的原始 STS 响应只在进程内使用，不可作为命令输出。
+    commands["upload sign"].update(local_tos_sign=True, required=["project_id", "sha256", "mime"],
+                                   args={"project_id": "positive", "sha256": "string", "mime": "string"})
     document_upload.register(commands)
     commands["upload credentials"] = {
         "summary": "为 --file 获取单文件 TOS PUT 凭证并写入本机私有文件",
@@ -581,7 +597,7 @@ def cli_commands():
         "summary": "上传 --file 到正式资产或草稿，kind 为 character、appearance、scene 或 prop，造型图加 --label",
         "sources": ["upload sign", "upload finish"],
         "required": ["project_id", "kind"],
-        "args": {k: v for k, v in commands["upload finish"]["args"].items() if k != "upload_id"},
+        "args": {k: v for k, v in commands["upload finish"]["args"].items() if k != "image_url"},
     }
     commands["script asset-review-list"] = {
         "summary": "只读查询拆解清单。可传 --asset-type 1/2/3 指定角色、场景、道具，再按名称或编号筛选，--chat-picker DIR 输出对话卡",
@@ -859,7 +875,6 @@ def visible_commands(commands):
     # Local aliases and composite commands require all of their server commands.
     visible = {name: spec for name, spec in commands.items()
                if all(source in allowed for source in spec.get("sources", [name]))}
-    visible.pop(document_upload.SIGN, None)
     # 集号是本地定位参数，HTTP 视频接口始终使用正式分集 ID。
     if "video generate" in visible and "episode list" in visible:
         video = visible["video generate"]
@@ -893,6 +908,8 @@ def run():
                 raise
             available = {name: commands[name] for name in ("login", "image download")}
         if target in commands and target not in available:
+            if target == "script reset":
+                raise CliError(404, "当前服务或账号未开放剧本重置，请检查 Open 版本和权限")
             if commands[target].get("document"):
                 raise CliError(404, "当前服务或账号未开放 TOS 文档直传，请检查 Open 版本及权限")
             raise CliError(404, "无此功能")
@@ -911,6 +928,22 @@ def run():
         result["data"] = menu_rows(result["data"])
         storyboard_cli.public_features(result["data"])
     data = result.get("data")
+    if target == "script reset":
+        return result
+    if (target in ("script create", "script preview") and result.get("code") == 200
+            and isinstance(data, dict) and data.get("stats") == -1):
+        if "script reset" not in available or data.get("version_id"):
+            data.pop("can_reset", None)
+        output = directory or getattr(args, "result_card", None)
+        if output:
+            from result_card import render
+            try:
+                label = project_display_name(data.get("project_id"), available)
+                result["result_card"] = render("script preview", result, output, label)
+                data.update(result["result_card"])
+            except (ValueError, TypeError, OSError, KeyError, AttributeError, CliError):
+                result["result_card_error"] = "无法生成失败卡，请保留原批次并查询进度。"
+            return result
     storyboard_batch = (target in ("video status", "video generate") and result.get("code") == 200
                         and isinstance(data, dict) and bool(data.get("ai_batch_key"))
                         and str(data.get("model_type", 2)) == "2")
@@ -985,8 +1018,11 @@ def run():
 
 def submit_document(commands, spec, params, session, path=None):
     """自动化剧本含卡片和普通入口，模板含两种别名。全部在此完成直传，失败即停止。"""
+    if spec.get("document") == "reset" and "base_text" not in params:
+        return request(spec, params, session["base_url"], session)
+
     def sign(metadata):
-        return request(commands[document_upload.SIGN], metadata, session["base_url"], session)
+        return request(commands["upload sign"], metadata, session["base_url"], session)
 
     try:
         uploaded = document_upload.put_document(spec, params, path, sign, build_opener(NoRedirect()))
@@ -1070,7 +1106,7 @@ def execute(commands, args, image_card=None, available=None):
             return execute_final(args, params, spec, send, session_path().parent / "final-runs", session, label)
         except (ValueError, OSError) as error:
             raise CliError(getattr(error, "code", 400), str(error)) from error
-    if getattr(args, "text_file", None) is not None:
+    if getattr(args, "text_file", None) is not None and spec.get("document") != "reset":
         text_field = "base_text" if args.group == "script" else "script_content"
         if text_field in params:
             raise CliError(400, f"Provide --text-file or {text_field}, not both")
@@ -1104,6 +1140,21 @@ def execute(commands, args, image_card=None, available=None):
     if getattr(args, "result_card", None):
         # --input 也支持标准输入，只沿用此次校验通过的参数，不再次读文件。
         args.result_project_id = params.get("project_id")
+    if spec.get("document") == "reset":
+        import script_reset
+        session = read_session()
+        try:
+            return script_reset.execute(
+                args, params, session, session_path().parent / "script-resets",
+                lambda name, query: request(commands[name], query, session["base_url"], session),
+                lambda body: submit_document(commands, spec, body, session),
+                lambda: project_display_name(params["project_id"], available, session))
+        except (ValueError, OSError) as error:
+            raise CliError(400, str(error)) from error
+        except CliError as error:
+            if args.confirm_card and error.code >= 500:
+                raise CliError(error.code, "重置结果待核实，请先按项目查询最新批次，勿重复提交") from error
+            raise
     if getattr(args, "reference_file", None) or "reference_uploads" in params:
         if params["library_type"] == 1 and not params.get("ai_media_second_type"):
             raise CliError(400, "请指定 --ai-media-second-type 为完整造型名或头像")
@@ -1372,7 +1423,7 @@ def execute(commands, args, image_card=None, available=None):
                 return updated
             params.pop("storyboard_name", None)  # A cleared window field restores the default name.
         params.update(selected)
-        return submit_generation(spec, params, session, video_detail)
+        return submit_generation(spec, params, session, video_detail, commands)
     params.update(spec.get("fixed_params", {}))
     session = video_session if video else read_session()
     if (args.group, args.action) in {("upload", "credentials"), ("asset", "upload-image")}:
@@ -1497,7 +1548,7 @@ def execute(commands, args, image_card=None, available=None):
     if spec.get("document"):
         return submit_document(commands, spec, params, session)
     if spec.get("confirmation_fields"):
-        return submit_generation(spec, params, session, video_detail)
+        return submit_generation(spec, params, session, video_detail, commands)
     reply = request(spec, params, session["base_url"], session)
     if args.group == "video" and args.action == "status" and reply.get("code") == 200:
         data = reply.get("data")

@@ -34,15 +34,26 @@ def image_info(stream):
     return {'mime': mime, 'sha256': digest.hexdigest()}
 
 
+def upload_ref(data):
+    """续办仅传已上传的对象地址。"""
+    return {"image_url": data["image_url"]}
+
+
+def upload_key(data):
+    """从已上传地址恢复分镜文件编号，与 Open 的回执一致。"""
+    return Path(data["image_url"]).stem
+
+
 def save_credentials(result):
     if result['code'] != 200:
         return result
     data = result['data']
+    data["image_url"] = data["url"]
     with tempfile.NamedTemporaryFile('w', prefix='xiaozhi-upload-', suffix='.json',
                                      encoding='utf-8', delete=False) as handle:
         json.dump(data, handle, ensure_ascii=False)
     return {'code': 200, 'message': '上传凭证已写入本机私有文件',
-            'data': {'upload_id': data['upload_id'], 'object_key': data['object_key'], 'path': handle.name}}
+            'data': {'upload_id': data['upload_id'], 'object_key': data['object_key'], 'path': handle.name, **upload_ref(data)}}
 
 
 def reference_files(bindings, prompt):
@@ -125,7 +136,8 @@ def put_image(path, project, call, opener, credentials_only=False):
         except (OSError, HTTPException, ValueError) as error:
             return {'code': 502, 'message': 'TOS 上传未确认成功', 'data': {
                 'upload_id': data['upload_id'], 'http_status': getattr(error, 'code', None)}}
-    return {'code': 200, 'data': {'upload_id': data['upload_id'], 'object_key': data['object_key']}}
+    ref = {"image_url": data["url"]}
+    return {'code': 200, 'data': {**ref, 'object_key': data['object_key']}}
 
 
 def upload(path, params, credentials_only, call, opener):
@@ -140,7 +152,7 @@ def upload(path, params, credentials_only, call, opener):
     if result['code'] != 200 or credentials_only:
         return result
     data = result['data']
-    target = dict(params, upload_id=data['upload_id'])
+    target = dict(params, **upload_ref(data))
     result = call('upload finish', target)
     if result['code'] != 200:
         result['data'] = {'finish_parameters': target, 'details': result.get('data')}

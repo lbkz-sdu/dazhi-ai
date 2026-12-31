@@ -51,6 +51,10 @@ python3 plugins/xiaozhi/skills/xiaozhi/login_dialog.py
 
 提醒用户新开 Codex 对话，发送“小吱，我能用哪些功能？”查看当前账号可用的功能。
 
+从 0.1.96 起只支持网页 STS，升级前先部署配套 Open。长期密钥仅由服务端保管，插件用当前登录会话换取临时凭证。剧本、模板 ZIP、智能剪辑正文、资产图片、生图和分镜参考图使用与网页相同的 STS 入口。成片 COS 不变。需配套 Open 开放插件鉴权、项目目录授权和地址校验。升级后用 `feature list` 核对 `tos_upload=sts-url-v1`，再用 `schema asset upload-image` 和 `schema script add-reference` 查看权限。安装检查不上传。缺少接口请升级 Open，取凭证返回 503 时检查服务端 STS 配置。
+
+从 0.1.94 起，「自动化剧本」支持重置当前初始化失败的剧本。可说“小吱，预览重置《春日来信》”。先核对原文和模板，确认后才在原项目开始新的资产拆解。需配套 Open 的重置、预览、模板查询、文档签名接口和项目重置权限。安装时只用 `schema script reset` 核对入口，旧服务仍可查询进度。
+
 从 0.1.93 起，剧本、智能剪辑正文和样本提示词 ZIP 由小吱从本机直传 TOS。需同步更新 Open 并配置目标桶的签名和读写权限。用 `schema script create`、`schema script upload-asset-prompt` 和 `schema smartclip create` 核对入口。旧服务缺少签名时相应命令不可用，升级后重新打开会话。安装验证时只查命令，不实际上传或生成。
 
 从 0.1.92 起，试试“小吱，查看卡 1-6-5”或“只看小林的角色图”。用 `schema smartclip sources` 查看 `--storyboard-name`，用 `schema asset image-list` 查看 `--asset-name`、`--asset-id` 和 `--media-id`。单项只展示匹配的卡片。对话内视频无法播放时，请点击下方‘在浏览器打开同一张卡片’。精确筛选需同时更新 Open 和插件，旧服务拒绝参数时不改查整集或整类。

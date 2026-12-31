@@ -68,18 +68,20 @@ def check_uploads(current, changes, selections, target, requested):
 
 def attach(args, params, target, name, upload):
     """Upload only after confirming scope, version, draft and name. Never take a path from the card."""
-    identifier = params.get("upload_id")
-    if identifier is not None:
+    from local_images import upload_key, upload_ref
+    if "image_url" in params:
+        ref = upload_ref(params)
+        identifier = upload_key(ref)
         if args.file or args.choose_file or not re.fullmatch(r"[0-9a-f]{32}", identifier):
-            raise Failure("续办请使用原上传编号，不再选择文件", 400)
+            raise Failure("续办请使用原上传地址，不再选择文件", 400)
     else:
         if not (args.file or args.choose_file):
             raise Failure("请用 --file 或 --choose-file 指定一张本地图片", 400)
         result = upload(params["project_id"])
         if result["code"] != 200 or result["data"].get("cancelled"):
             return result
-        identifier = checked(result)["upload_id"]
-    target["add_uploads"] = [{"upload_id": identifier, "name": name}]
+        ref = upload_ref(checked(result))
+    target["add_uploads"] = [{**ref, "name": name}]
 
 
 def upload_failed(review, target, changes, code, message):
