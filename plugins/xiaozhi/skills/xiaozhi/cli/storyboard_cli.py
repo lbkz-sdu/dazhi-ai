@@ -6,6 +6,8 @@ import re
 import secrets
 from pathlib import Path
 
+from local_images import upload_key, upload_ref
+
 READ = "script shot-prompts"
 EDIT = "script edit-storyboard"
 REPLACE = "script replace-reference"
@@ -30,13 +32,13 @@ def register(commands):
     commands[ADD] = dict(
         storyboard_tool=True, sources=[READ, EDIT, "upload sign"],
         args=dict(review_id="string", shot_id="shot_id", revision="string", name="string",
-                  changes="structure", upload_id="string", confirm="affirmative"),
+                  changes="structure", image_url="url", confirm="affirmative"),
         required=["review_id", "shot_id", "revision", "confirm"],
         summary="给本镜追加一张独立参考图，保留原图。用 --file 或 --choose-file，选填 --name，可一并保存卡片 changes。续办使用原 finish_parameters。")
     spec = commands[REPLACE]
     spec["reference_mode"] = "storyboard"
     spec["sources"] = [READ, "upload sign", REPLACE]
-    spec["required"] = [k for k in spec["required"] if k not in ("asset_id", "library_type", "upload_id")]
+    spec["required"] = [k for k in spec["required"] if k not in ("asset_id", "library_type", "image_url")]
     spec["summary"] += "。用 shot-prompts 返回的 shot_id（镜头 id）、revision 和 reference_index，传 --file 或 --choose-file 并加 --confirm。续办使用原 finish_parameters。"
 
 
@@ -52,7 +54,7 @@ def add_asset_upload(visible, commands, allowed, features):
         spec = commands[REPLACE]
         visible[REPLACE] = dict(
             storyboard_tool=True, reference_mode="asset", sources=ASSET_SOURCES,
-            args={k: v for k, v in spec["args"].items() if k != "upload_id"},
+            args={k: v for k, v in spec["args"].items() if k != "image_url"},
             required=["review_id", "shot_id", "revision", "reference_index", "confirm"],
             summary="从分镜卡片定位项目图片，用 --file 或 --choose-file 加 --confirm 上传。已编辑分镜可能保留旧图。")
 
@@ -145,12 +147,13 @@ def has_server_bindings(data):
 
 
 def finish_asset(params, target, send):
-    body = dict(target["upload"], project_id=params["project_id"], upload_id=params["upload_id"])
+    body = dict(target["upload"], project_id=params["project_id"], **upload_ref(params))
     try:
         result = send("upload finish", body)
         receipt = checked(result)
         if (not receipt.get("media_id") or receipt.get("ai_media_second_type") != target["second"]
-                or any(receipt.get(k) != body[k] for k in ("project_id", "asset_id", "kind", "upload_id"))):
+                or receipt.get("upload_id") != upload_key(body)
+                or any(receipt.get(k) != body[k] for k in ("project_id", "asset_id", "kind"))):
             raise Failure("入库回执与目标不符", 502)
         receipt.update(shot_id=params["shot_id"], library_type=params["library_type"],
                        reference_index=params["reference_index"], previous_media_id=target["media_id"],
@@ -163,7 +166,7 @@ def finish_asset(params, target, send):
 
 def replace_reference(args, params, query, send, upload, base, targets=None):
     # A successful write changes the revision. Replaying the original receipt must still work.
-    if "upload_id" in params:
+    if "image_url" in params:
         if targets is not None or args.file or args.choose_file or not {"asset_id", "library_type"} <= params.keys():
             raise Failure("续办请原样传入 finish_parameters，不再选择文件", 400)
     else:
@@ -173,7 +176,7 @@ def replace_reference(args, params, query, send, upload, base, targets=None):
         result = upload(params["project_id"])
         if result["code"] != 200 or result["data"].get("cancelled"):
             return result
-        params["upload_id"] = result["data"]["upload_id"]
+        params.update(upload_ref(result["data"]))
         if target:
             # The old upload endpoint doesn't check a shot revision inside its asset lock.
             # Recheck the card after the user has picked and uploaded the file.
@@ -183,8 +186,9 @@ def replace_reference(args, params, query, send, upload, base, targets=None):
     try:
         result = send(REPLACE, params)
         receipt = checked(result)
-        if not receipt.get("media_id") or not receipt.get("ai_media_second_type") or any(receipt.get(k) != params[k] for k in
-                ("project_id", "shot_id", "reference_index", "library_type", "asset_id", "upload_id")):
+        if (not receipt.get("media_id") or not receipt.get("ai_media_second_type")
+                or receipt.get("upload_id") != upload_key(params) or any(receipt.get(k) != params[k] for k in
+                ("project_id", "shot_id", "reference_index", "library_type", "asset_id"))):
             raise Failure("换图回执不完整，请核对项目图片列表", 502)
     except Failure as error:
         return {"code": error.code, "message": str(error), "data": {"finish_parameters": params}}
@@ -327,7 +331,7 @@ def execute(args, params, spec, session, base_dir, send, valid, get_label, uploa
             stop = attach(args, params, target, name, upload)
             if stop:
                 return stop
-            added = {"shot_id": target["id"], "name": name, "file_key": "cli-image-" + target["add_uploads"][0]["upload_id"]}
+            added = {"shot_id": target["id"], "name": name, "file_key": "cli-image-" + upload_key(target["add_uploads"][0])}
             params = dict(query, ai_auto_batch_key=params["ai_auto_batch_key"], changes=changes, confirm=True)
         # Write exactly once. Only a fresh GET below can produce the updated card.
         try:

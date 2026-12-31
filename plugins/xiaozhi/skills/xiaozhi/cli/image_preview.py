@@ -11,7 +11,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote, urlsplit
 
-from card_delivery import card_script, card_css, list_text
+from card_delivery import LIST_PAGE_SIZE, card_script, card_css, list_text
 
 
 def cell(value):
@@ -65,8 +65,8 @@ def cached_thumbnail(media_id, original, source=None):
         return ''
     parts = urlsplit(original)
     path = parts.path.lstrip('/')
-    # Upload keys include a unique server-issued object ID, shared by regional CDN hosts.
-    identity = path if re.fullmatch(r'\d+/uploads/\d+/[a-f0-9]{32}\.\w+', path) else original
+    # Upload keys include a unique object ID, shared by regional CDN hosts.
+    identity = path if re.fullmatch(r'(?:\d+/uploads/\d+|cli/\d+/image/[a-f0-9]{32}/[a-f0-9]{64})/[a-f0-9]{32}\.\w+', path) else original
     key = hashlib.sha256(identity.encode()).hexdigest()
     folder = Path.home() / '.local/share/lbkz-ai/image-previews/thumbnails'
     target = folder / f'{media_id}-{key}.png'
@@ -125,11 +125,11 @@ def html_image(label, urls, original=None):
     return f'<a{source} href="{escape(urls["preview_url"], quote=True)}" target="_blank" rel="noopener noreferrer">{content}</a>'
 
 
-def gallery_fragment(title, headers, rows, previews, page_size=5):
+def gallery_fragment(title, headers, rows, previews, page_size=LIST_PAGE_SIZE):
     table_rows = []
     for values, visual in rows:
         cells = ''.join(f'<td class="image-prompt">{list_text(str(value))}</td>' if header == '提示词'
-                        else f'<td>{escape(str(value))}</td>' for header, value in zip(headers, values))
+                        else f'<td><div class="cell-value">{escape(str(value))}</div></td>' for header, value in zip(headers, values))
         number = values[0] if headers[0] == '图号' and isinstance(values[0], int) else None
         if number in previews:
             thumbnail = f'<img src="{previews[number]}" alt="图 {number}" loading="lazy">'
@@ -138,18 +138,19 @@ def gallery_fragment(title, headers, rows, previews, page_size=5):
         table_rows.append(f'<tr>{cells}<td>{visual}</td></tr>')
     template = Template(Path(__file__).with_name('image_gallery.html').read_text(encoding='utf-8'))
     return template.substitute(
-        css=card_css(), studio=card_script(), root='gallery-' + secrets.token_hex(12), paginate='true' if title != '视频详情' else 'false',
-        page_size=page_size, gallery_class='project-images' if '提示词' in headers else '',
+        css=card_css(), studio=card_script(), root='gallery-' + secrets.token_hex(12),
+        page_size=min(LIST_PAGE_SIZE, page_size), gallery_class='project-images' if '提示词' in headers else '',
         title=escape(title), headers=''.join(f'<th scope="col">{escape(h)}</th>' for h in headers),
         rows=''.join(table_rows), pager=Path(__file__).with_name('list_pager.js').read_text(encoding='utf-8'))
 
 
 def attach_gallery(data, title, headers, rows, directory, link_label="查看图片详情", reference="本次图片列表",
-                   card=None, page_size=5, video_details=False):
+                   card=None, page_size=LIST_PAGE_SIZE, video_details=False):
     if not rows:
         return
     directory = directory or Path.home() / '.local' / 'share' / 'lbkz-ai' / 'image-previews'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    page_size = min(LIST_PAGE_SIZE, page_size)
     fragment = gallery_fragment(title, headers, rows, {}, page_size)
     if card is not None and (video_details or headers[0] == '图号' and ('提示词' in headers or len(rows) > page_size)):
         card.update(title=title, headers=headers, rows=rows, directory=directory, page_size=page_size)

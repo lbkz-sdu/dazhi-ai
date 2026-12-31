@@ -1,4 +1,7 @@
 """Build the in-chat asset review from every page of the three draft catalogs."""
+import re
+import time
+import secrets
 import base64
 import hashlib
 import hmac
@@ -8,7 +11,7 @@ import subprocess
 import tempfile
 from html import escape
 from pathlib import Path
-from card_delivery import card_script, card_css, card_delivery, list_text, open_card
+from card_delivery import card_script, card_css, card_delivery, open_card
 from string import Template
 from image_preview import media_url, write_thumbnail
 from media_results import media_view
@@ -26,7 +29,7 @@ class CatalogUnavailable(Exception):
     """An older Open service has no CLI route for getProjectAssetList."""
 
 
-def catalog(fetch, project, batch, kind, legacy=False, filters=None):
+def catalog(fetch, project, batch, kind, legacy=False, filters=None, permissions=None):
     by_id = {}
     total = None
     page = 1
@@ -34,6 +37,8 @@ def catalog(fetch, project, batch, kind, legacy=False, filters=None):
         field = "library_type" if legacy else "asset_type"
         data = fetch("asset draft-list" if legacy else "script asset-list",
                      {field: kind, "project_id": project, "page": page, "page_size": 100, **(filters or {})})
+        if permissions is not None and data.get("can_edit") is False:
+            permissions["edit"] = False
         batch = batch or data.get("ai_auto_batch_key")
         if not batch or data.get("ai_auto_batch_key") != batch or data.get(field) != kind:
             raise ValueError("资产类别或批次已变化，请重新查看清单")
@@ -135,40 +140,146 @@ def cell_html(cell, header, previews):
         if url:
             status = "图片下载失败"
         return f'<span class="no-preview">{status}</span>'
-    if isinstance(cell, list):
-        return " ".join(f'<span class="ref-number">{escape(str(v))}</span>' for v in cell) or "—"
-    return list_text(text(cell))
+    return f'<div class="value">{escape(text(cell))}</div>'
+
+
+# 与表头顺序一致。预览列只读，服装序号用于定位，不能由套数推算。
+FIELDS = (
+    ("name", "age", "outfit_number", "label", "style_summary", "script_description", "scene_refs", "scene_numbers"),
+    ("location_l1", "location_l2", "location_l3", "atmosphere", "special_requirements", "scene_numbers"),
+    ("name", "description", "scene_refs", "scene_numbers"),
+)
+ACTIONS = {"edit": "script edit-asset", "delete": "script delete-asset", "remove": "script delete-asset",
+           "add": "script add-asset", "outfit": "script add-asset", "state": "script add-asset",
+           "image": "asset upload-image", "share": "script share-assets", "generate": "script confirm-assets"}
+
+
+def card_context(result, groups, session, available, stamp=None):
+    """仅完整清单发放操作凭据。重新读取时按相同顺序绑定用户、批次、状态、行及可用操作。"""
+    targets = []
+    for kind, group in enumerate(groups, 1):
+        targets.append([dict(draft_id=row["id"], outfit_id=ap.get("outfit_id"), label=ap.get("label"))
+                        for row in group for ap in (row["appearances"] or [{}] if kind == 1 else [{}])])
+    actions = [key for key, cmd in ACTIONS.items() if cmd in available]
+    if result.get("can_edit") is False or "script asset-action" not in available:
+        actions = []
+    elif (result["stats"], result["auto_stats"]) != (2, 4):
+        actions = [key for key in actions if key == "share"]
+    if result["source"] != "getProjectAssetList":
+        actions = [key for key in actions if key == "generate"]
+    stamp = stamp or f"{int(time.time())}-{secrets.token_hex(12)}"
+    payload = [session["base_url"], session.get("login_token"), result["project_id"], result["ai_auto_batch_key"],
+               result["stats"], result["auto_stats"], groups, actions, stamp]
+    signature = hmac.new(session["open_token"].encode(), json.dumps(payload, sort_keys=True).encode(), hashlib.sha256)
+    # 回传仅带本操作的凭据，不能把编辑确认改为删除或整批确认。
+    tickets = {op: stamp + "." + hmac.digest(signature.digest(), op.encode(), "sha256").hex() for op in actions}
+    return dict(targets=targets, actions=actions, tickets=tickets)
+
+
+def consume(review, card, directory):
+    """按认证后的清单索引定位目标，忽略任何客户端提供的资产编号、链接和本机路径。"""
+    context = review["_context"]
+    op = card["op"]
+    ticket = context["tickets"].get(op)
+    if (ticket != card["ticket"] or op not in context["actions"]
+            or not 0 <= time.time() - int(ticket.split("-")[0]) < 1800):
+        raise ValueError("资产、权限或会话已变化，或卡片过期，请重新查看清单")
+    params = dict(project_id=review["project_id"])
+    if op in ("share", "generate", "add", "outfit", "state"):
+        params["ai_auto_batch_key"] = review["ai_auto_batch_key"]
+        if op != "generate":
+            params["confirm"] = True
+    if op not in ("share", "generate"):
+        kind = card["kind"]
+        if type(kind) is not int or not 1 <= kind <= 3:
+            raise ValueError("无效分类")
+        fields = FIELDS[kind - 1]
+        params["library_type"] = kind
+        if op != "add":
+            index = card["row"]
+            targets = context["targets"][kind - 1]
+            if type(index) is not int or not 0 <= index < len(targets):
+                raise ValueError("无效资产行")
+            target = targets[index]
+            params["draft_id"] = target["draft_id"]
+            if op in ("state", "remove", "image") or (op == "edit" and kind == 1 and card["field"] not in fields[:2]):
+                if kind != 1 or not target["outfit_id"]:
+                    raise ValueError("请先新增服装")
+                params["outfit_id"] = target["outfit_id"]
+            if op == "image":
+                if not target["label"]:
+                    raise ValueError("请先填写造型标签")
+                params = dict(project_id=params["project_id"], kind="appearance",
+                              draft_id=target["draft_id"], label=target["label"])
+        if op == "edit":
+            field, value = card["field"], card["value"]
+            if field not in fields or not isinstance(value, str):
+                raise ValueError("无效编辑字段")
+            if field in ("name", "label", "location_l1") and not value.strip():
+                raise ValueError("名称不能为空")
+            if field == "outfit_number" and not re.fullmatch("[1-9][0-9]{0,5}", value):
+                raise ValueError("服装套数必须为正整数")
+            params.update(field=field, value=value)
+        if op in ("add", "outfit", "state"):
+            if op != "add" and kind != 1:
+                raise ValueError("仅角色可新增服装")
+            allowed = fields if kind != 1 else fields[:2] if op == "add" else fields[3:]
+            extra = card["extra"]
+            if (not isinstance(extra, dict) or set(extra) - set(allowed)
+                    or not all(isinstance(v, str) for v in extra.values()) or not extra.get(allowed[0], "").strip()):
+                raise ValueError("请核对新增内容")
+            params["extra"] = extra
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        (directory / ticket.split(".")[0]).touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        raise ValueError("此卡片已处理，请查看最新结果")
+    return ACTIONS[op], params
 
 
 def write_card(directory, review, files):
     images = review.get("media_view", {}).get("images", [])
     previews = local_previews(images, files)
-    tabs, panels = [], []
+    context = review.pop("_context", {})
+    linked = review.pop("_linked", [[], [], []])
+    tabs, panels, models = [], [], []
     for index, (name, table) in enumerate(review["tables"].items()):
+        kind = CATEGORIES.index(name)
         headers, rows = table["columns"], table["rows"]
+        targets = context.get("targets", [[], [], []])[kind]
+        models.append(dict(kind=kind + 1, linked=linked[kind], fields=FIELDS[kind], headers=headers, values=[row[:-1] for row in rows],
+                           outfits=[bool(entry["outfit_id"]) for entry in targets]))
         tabs.append(f'<button type="button">{name} {review["counts"][name]}</button>')
         head = "".join(f'<th scope="col">{col}</th>' for col in headers)
         body = "".join("<tr>" + "".join(f"<td>{cell_html(cell, header, previews)}</td>" for cell, header in zip(row, headers)) + "</tr>" for row in rows)
-        content = f'<div class="table-scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>' if rows else f"<p>本批没有{name}。</p>"
+        content = f'<div class="table-scroll xz-scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>' if rows else f"<p>本批没有{name}。</p>"
         footer = f'共 {review["counts"][name]} 个{name}'
         if name == '角色':
             outfits = [row for row in rows if row[2] != "无造型"]
-            footer += f' · {len(outfits)} 套服装 · {sum(media_url(row[-1]) not in previews for row in outfits)} 套暂无预览'
+            suites = {(row[0], row[2]) for row in outfits}
+            footer += f' · {len(suites)} 套服装 · {len(outfits)} 个造型 · {sum(media_url(row[-1]) not in previews for row in outfits)} 个暂无预览'
         panels.append(f'<div class="asset-panel" data-summary="{escape(footer)}" aria-label="{name}"{"" if index == 0 else " hidden"}>{content}</div>')
+    model = dict(tables=models, actions=context.get("actions", []), tickets=context.get("tickets", {}),
+                 counts=review["counts"], simulated=review.get("simulated", False))
+    receipt = escape(review.get("receipt", ""))
+    result = review.get("operation_result")
+    url = result.get("share_url") if isinstance(result, dict) else None
+    if url and url.startswith("https://"):
+        receipt += f' · <a href="{escape(url)}" target="_blank" rel="noopener noreferrer">打开分享页</a> <button type="button">复制链接</button>'
     with open_card(directory, "asset-review") as output:
         template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
         output.write(Template(template).substitute(
             pager=Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8"),
             root=Path(output.name).stem, tabs="".join(tabs), panels="".join(panels),
-            css=card_css(), studio=card_script(),
-            button=('<button type="button" class="btn primary btn-primary" disabled>确认生成资产</button>'
-                    if review.get("review_id") else ""),
-            project=escape(review.get("project_name") or "当前项目"), batch=escape(review["ai_auto_batch_key"], quote=True), review=review.get("review_id", "")))
+            css=card_css(), studio=card_script(), receipt=receipt,
+            logic=Path(__file__).with_suffix(".js").read_text(encoding="utf-8"),
+            model=json.dumps(model, ensure_ascii=False).replace("<", "\\u003c"),
+            project=escape(review.get("project_name") or "当前项目")))
     return card_delivery(output.name)
 
 
 def review_assets(fetch, project, expected_batch, session, directory, confirmed_id, preview=None, *,
-                  read_only=False, filters=None):
+                  read_only=False, filters=None, available=None, stamp=None):
     filters = dict(filters or {})
     kind = filters.pop("asset_type", None)
     if filters and not kind:
@@ -185,11 +296,12 @@ def review_assets(fetch, project, expected_batch, session, directory, confirmed_
         raise ValueError("项目当前资产批次与待核对批次不符，请重新查看")
     if not read_only and (preview.get("stats"), preview.get("auto_stats")) != (2, 4):
         raise ValueError("当前批次不处于资产待确认状态，请查看剧本进度")
+    permissions = {}
     for legacy in (False, True):
         groups = [[], [], []]
         try:
             for category in ([kind] if kind else [1, 2, 3]):
-                batch, groups[category - 1] = catalog(fetch, project, batch, category, legacy, filters)
+                batch, groups[category - 1] = catalog(fetch, project, batch, category, legacy, filters, permissions)
             source = "asset draft-list" if legacy else "getProjectAssetList"
             break
         except CatalogUnavailable:
@@ -214,6 +326,16 @@ def review_assets(fetch, project, expected_batch, session, directory, confirmed_
                 raise ValueError("资产清单或会话已变化，请展示最新完整清单并重新确认")
             return batch
         result["review_id"] = review_id
+    if permissions:
+        result["can_edit"] = False
+    if directory and not stamp and not confirmed_id:
+        result["_linked"] = [[bool(row.get("asset_id")) for row in group
+                              for _ in (row["appearances"] or [{}] if k == 0 else [{}])]
+                             for k, group in enumerate(groups)]
+    if available and not kind and (directory or stamp) and not confirmed_id:
+        result["_context"] = card_context(result, groups, session, available, stamp)
+        if stamp:
+            return result
     tables = table_rows(groups, legacy=source == "asset draft-list")
     images = []
     for category, rows in zip(CATEGORIES, tables):

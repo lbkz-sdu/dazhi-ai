@@ -7,21 +7,30 @@ import urllib.request
 import zipfile
 from http.client import HTTPException
 
-SIGN = "upload document-sign"
-TEXT_FIELDS = {"script": "base_text", "smartclip": "script_content"}
+URL_FIELDS = {"script": "base_text_url", "reset": "base_text_url", "smartclip": "script_url", "prompt": "skill_url"}
+TEXT_FIELDS = {"script": "base_text", "reset": "base_text", "smartclip": "script_content"}
 TEXT_LIMIT = 512000
 ZIP_LIMIT = 20 * 1024 * 1024
 
 
 def register(commands):
-    """HTTP 只接受上传编号。对话命令保持原文件、文本参数，不开放任意对象 URL。"""
+    """上传地址仅由直传结果提供。对话命令保持原文件、文本参数，不开放任意对象 URL。"""
     for name, spec in commands.items():
         purpose = spec.get("document")
         if not purpose:
             continue
-        spec["sources"] = [name, SIGN]
-        spec["required"].remove("upload_id")
-        del spec["args"]["upload_id"]
+        spec["sources"] = [name, "upload sign"]
+        spec["required"] = [key for key in spec["required"] if key not in (URL_FIELDS[purpose], "filename")]
+        spec["args"].pop(URL_FIELDS[purpose])
+        spec["args"].pop("filename", None)
+        if purpose == "reset":
+            # 参数由只读预览补全。上传地址和确认标记只允许在消费本机确认卡后生成。
+            spec["sources"].extend(["script preview", "script skills"])
+            spec["required"] = ["project_id"]
+            del spec["args"]["confirm"]
+            spec["card_actions"] = ["--chat-picker DIR", "--text-file TXT", "--confirm-card ID", "--cancel-card ID"]
+            spec["summary"] += " 默认沿用原文和模板，可用 --text-file 更换 TXT。先预览，再用 --confirm-card 或 --cancel-card 回传。"
+            continue
         if purpose == "prompt":
             spec["file_field"] = "file"
         else:
@@ -31,15 +40,17 @@ def register(commands):
 
 
 def public_features(features, commands):
-    """旧服务缺少签名时隐藏提交操作，仍可查询原项目、模板和批次。"""
+    """缺少直传权限时隐藏提交操作，仍可查询原项目、模板和批次。"""
     if not all(isinstance(f, dict) and isinstance(f.get("commands"), list) for f in features):
         return
     allowed = {name for f in features for name in f["commands"]}
     for feature in features:
         feature["commands"] = [
-            name for name in feature["commands"] if name != SIGN and
-            (not commands.get(name, {}).get("document") or SIGN in allowed)
+            name for name in feature["commands"]
+            if not commands.get(name, {}).get("document") or set(commands[name]["sources"]) <= allowed
         ]
+        if feature.get("key") == "script" and "script reset" in allowed and "script reset" not in feature["commands"]:
+            feature["description"] = "按批次查询进度，按集预览剧本、资产和分镜。"
     features[:] = [feature for feature in features if feature["commands"]]
 
 
@@ -78,7 +89,7 @@ def prompt_zip(path):
 
 
 def put_document(spec, params, path, sign, opener):
-    """先申请单文件签名，再直接 PUT。只有成功时才返回可提交给 Open 的业务字段。"""
+    """取得签名后直接 PUT。只有成功时才返回可提交给 Open 的业务字段。"""
     purpose = spec["document"]
     fields = params.copy()
     meta = {"project_id": fields["project_id"]}
@@ -98,7 +109,7 @@ def put_document(spec, params, path, sign, opener):
     ticket = reply.get("data") or {}
     headers = ticket.get("headers") or {}
     url = urllib.parse.urlsplit(ticket.get("url", ""))
-    # 凭证由 Open 签发，仅用于指定桶内的对象，不能把业务令牌或文件转交给重定向地址。
+    # 签名仅用于本次 PUT 的指定桶内对象，不能把业务令牌或文件转交给重定向地址。
     if (ticket.get("method") != "PUT" or url.scheme != "https" or url.query or url.fragment
             or not re.fullmatch(r"[a-z0-9-]+\.tos-[a-z0-9-]+\.volces\.com", url.netloc)
             or url.netloc != headers.get("Host") or url.path != "/" + ticket.get("object_key", "")
@@ -109,6 +120,8 @@ def put_document(spec, params, path, sign, opener):
         raise ValueError("TOS 上传凭证与当前文件不匹配")
     signed = {k: headers[k] for k in ("Host", "Content-Type", "Content-Length", "x-tos-date",
                                       "x-tos-content-sha256", "Authorization")}
+    for name in ("x-tos-security-token", "x-tos-forbid-overwrite"):
+        signed[name] = headers[name]
     req = urllib.request.Request(ticket["url"], data=data, headers=signed, method="PUT")
     try:
         with opener.open(req, timeout=120) as response:
@@ -117,4 +130,7 @@ def put_document(spec, params, path, sign, opener):
     except (OSError, HTTPException) as error:
         return {"code": 502, "message": "TOS 未确认上传成功，未提交业务请求",
                 "data": {"http_status": getattr(error, "code", None)}}
-    return {"code": 200, "data": dict(fields, upload_id=ticket["upload_id"])}
+    fields[URL_FIELDS[spec["document"]]] = ticket["url"]
+    if spec["document"] == "prompt":
+        fields["filename"] = meta["filename"]
+    return {"code": 200, "data": fields}

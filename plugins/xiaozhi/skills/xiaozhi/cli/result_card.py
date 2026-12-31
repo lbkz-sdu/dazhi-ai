@@ -149,6 +149,13 @@ def render(command, response, directory, project=""):
             from video_detail import render_detail
             detail = data.get("video_detail")
             content += render_detail(detail, unavailable=data.get("video_detail_unavailable") and not detail)
+    reset = ""
+    if (command == "script preview" and data and data.get("stats") == -1 and data.get("can_reset") is True
+            and data.get("ai_auto_batch_key") and not data.get("version_id")):
+        # 此处只发出预览请求，尚无可用于提交的确认卡编号。
+        tool = f'<button type="button" class="btn" data-reset="preview" data-batch="{text(data["ai_auto_batch_key"])}">重置剧本</button>'
+        hint = data.get("reset_hint") or "可先预览重置方案，确认后重新拆解资产。"
+        reset = Path(__file__).with_name("script_reset.js").read_text(encoding="utf-8")
     state = {"拆解失败": "failed", "生成失败": "failed", "已完成": "ready", "已入库": "ready",
              "已受理": "accepted", "正在生成": "accepted", "已更新": "ready",
              "已保存到本机": "ready", "待确认": "draft", "待确认资产": "draft"}.get(status, "")
@@ -159,10 +166,10 @@ def render(command, response, directory, project=""):
 <div class="result-bar"><span class="pill {state}">{status}</span>{tool}</div>
 <div class="result-rows">{content}</div>
 <p class="meta" role="status" hidden>没有匹配的记录</p>
-<p class="meta">{escape(hint)}</p></div></section>"""
+<p class="meta">{escape(hint)}</p><output></output></div></section>"""
     script = Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8")
     with open_card(directory, "result") as stream:
-        stream.write(body + "<script>" + card_script() + "\n(() => {\n" + script + """
+        stream.write(body + "<script>" + card_script() + "\n" + reset + "\n(() => {\n" + script + """
 const root = document.currentScript.previousElementSibling;
 const box = root.querySelector('.result-rows'), rows = [...box.querySelectorAll('article')];
 const search = root.querySelector('input');

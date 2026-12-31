@@ -17,6 +17,7 @@ def render_card(directory, source, duration, edits, preview=False, project_name=
     with open_card(directory, "audio-edit") as stream:
         path = Path(stream.name)
         fragment = template.replace("__CARD_CSS__", card_css()).replace("__STUDIO__", card_script()).replace("__PICKER_ID__", path.stem)
+        fragment = fragment.replace("__PAGER__", Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8"))
         stream.write(fragment.replace("__CONFIG__", json.dumps(config).replace("<", "\\u003c")))
     return {"picker_id": path.stem, **card_delivery(path, inline_only=True)}
 

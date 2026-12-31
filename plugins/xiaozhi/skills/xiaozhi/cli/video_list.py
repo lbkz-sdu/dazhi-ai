@@ -4,7 +4,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote
 
-from card_delivery import card_css, card_delivery, card_script, open_card
+from card_delivery import LIST_PAGE_SIZE, card_css, card_delivery, card_script, open_card
 from image_preview import cell, media_url
 from media_results import video_player
 from video_detail import public_url, render_detail, text
@@ -12,7 +12,6 @@ from video_detail import public_url, render_detail, text
 
 # Open 每条记录另查素材和批次，沿用接口原有的单次查询量。
 REQUEST_SIZE = 20
-PAGE_SIZE = 5
 VIDEO_IDS = {"storyboard_id": "id", "media_id": "media_id", "storyboard_order": "storyboard_order"}
 
 
@@ -156,13 +155,13 @@ def render_list(rows, directory, episode, scope):
         template = Template(Path(__file__).with_suffix(".html").read_text(encoding="utf-8"))
         stream.write(template.substitute(
             root=Path(stream.name).stem, css=card_css(), studio=card_script(), rows="".join(html),
-            scope=escape(scope), page_size=PAGE_SIZE,
+            scope=escape(scope), page_size=LIST_PAGE_SIZE,
             pager=Path(__file__).with_name("list_pager.js").read_text(encoding="utf-8"),
             script=Path(__file__).with_suffix(".js").read_text(encoding="utf-8")))
     delivery = card_delivery(stream.name)
     path = delivery["browser_path"]
     lines.append(f'\n[查看分镜视频]({quote(path, safe="/")})')
-    view = dict(delivery, path=path, markdown="\n".join(lines), videos=videos, page_size=PAGE_SIZE, count=len(rows))
+    view = dict(delivery, path=path, markdown="\n".join(lines), videos=videos, page_size=LIST_PAGE_SIZE, count=len(rows))
     return delivery, view
 
 

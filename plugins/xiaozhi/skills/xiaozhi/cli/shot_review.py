@@ -205,7 +205,7 @@ def write_card(directory, review, previews, numbers):
                      '<span class="shot-jump-fields"><label>输入镜号 <input name="shot" placeholder="例如 1-1-1" '
                      'autocomplete="off" required></label><button class="btn primary" type="submit">跳转</button></span></form>'
                      '<p role="status" data-feedback></p>')
-    parts.append('<div class="shots">')
+    parts.append('<div class="shots xz-scroll">')
     if not review["shots"]:
         parts.append("<p>本集尚无分镜，请先核对分镜构建进度。</p>")
     for index, shot in enumerate(review["shots"]):
