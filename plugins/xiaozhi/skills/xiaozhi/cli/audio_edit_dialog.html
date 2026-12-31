@@ -1,12 +1,12 @@
 <style>
 __CARD_CSS__
-.xz-audio fieldset { position:relative;min-inline-size:0;margin:0;padding:16px;border:1px solid var(--line-strong);border-radius:calc(var(--radius)*.7);background:var(--glass) }
+.xz-audio fieldset { position:relative;min-inline-size:0;margin:0;padding:8px;border:1px solid var(--line-strong);border-radius:calc(var(--radius)*.7);background:var(--glass) }
 .xz-audio legend { color:#ff9cc9;font-weight:650;padding-inline:6px }
-.xz-audio textarea { resize:vertical }
-.xz-audio #rows { display:grid;gap:16px }
-.xz-audio .times { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:12px;margin-top:14px }
+.xz-audio textarea { resize:vertical;padding:5px 8px;font-size:14px }
+.xz-audio #rows { display:grid;gap:7px }
+.xz-audio .times { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:8px;margin-top:6px }
 .xz-audio .stepper { display:flex;align-items:stretch;border:1px solid var(--line-strong);border-radius:10px;background:var(--glass-edge);margin-top:6px }
-.xz-audio .stepper button { flex:none;background:transparent;width:44px;border:none;font-size:1.2em;border-radius:var(--radius) }
+.xz-audio .stepper button { flex:none;background:transparent;min-height:30px;width:26px;border:none;font-size:1.2em;border-radius:var(--radius) }
 .xz-audio .stepper button:enabled:hover { background:var(--accent-soft) }
 .xz-audio .stepper input { flex:1;width:100%;min-width:0;text-align:center;appearance:textfield;border:0;border-radius:0;background:transparent;padding:0 }
 .xz-audio .stepper input::-webkit-inner-spin-button,.xz-audio .stepper input::-webkit-outer-spin-button { appearance:none;margin:0 }
@@ -16,12 +16,11 @@ __CARD_CSS__
 .xz-audio #source {color:#d8d7e2;font-size:.98em}
 @container (max-width:515px) {
   .xz-audio .times {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .xz-audio .times .remove {grid-column:1/-1;padding:5px 10px}
+  .xz-audio .times .remove {position:absolute;top:-9px;right:7px;padding:3px 7px}
   .xz-audio .times .remove:disabled {display:none}
-  .xz-audio fieldset {padding:12px}
-  .xz-audio .actions #add {flex:1 0 100%}
+  .xz-audio .actions #add {flex:1 0 auto}
 }
-@container (max-width:337px) {
+@container (max-width:268px) {
   .xz-audio .times {grid-template-columns:1fr}
 }
 </style>
@@ -52,7 +51,17 @@ __STUDIO__
 const root = document.getElementById("__PICKER_ID__");
 const config = __CONFIG__;
 const $ = selector => root.querySelector(selector);
+__PAGER__
 const rows = $('#rows');
+// 每页五条，所有编辑仍保留在表单中，校验和提交覆盖全部页面。
+const editsPerPage = 5;
+const pageRows = listPager(rows, 1, editsPerPage);
+pageRows([]);
+function updatePages(last = false) {
+  pageRows(rows.children);
+  if (last) pageRows.goTo(Math.ceil(rows.children.length / editsPerPage));
+  $('#confirm').textContent = '确认全部 ' + rows.children.length + ' 条';
+}
 if (config.projectName) {
   $('.context').textContent = config.projectName;
   $('.context').hidden = false;
@@ -114,6 +123,7 @@ function addRow(draft = {}) {
   remove.onclick = () => {
     if (!window.confirm(remove.dataset.confirm)) return;
     row.remove();
+    updatePages();
     refresh();
     $('#add').focus();
   };
@@ -130,6 +140,7 @@ function load() {
     return;
   }
   (config.edits.length ? config.edits : [{}]).forEach(addRow);
+  updatePages();
 }
 async function finish(confirm) {
   refresh();
@@ -157,7 +168,11 @@ async function finish(confirm) {
     busy = false; refresh();
   }
 }
-$('#add').onclick = () => addRow()?.querySelector('textarea').focus();
+$('#add').onclick = () => {
+  const row = addRow();
+  updatePages(true);
+  row?.querySelector('textarea').focus();
+};
 $('#confirm').onclick = () => finish(true);
 $('#cancel').onclick = () => finish(false);
 rows.oninput = refresh;

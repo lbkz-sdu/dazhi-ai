@@ -1,17 +1,19 @@
 <style>
 __CARD_CSS__
-.appearance-picker .panels { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:20px }
-.appearance-picker .tiles { display:grid;gap:10px;padding:3px;align-content:start }
-.appearance-picker [data-images] { grid-template-columns:repeat(auto-fit,minmax(min(100%,13.5em),1fr)) }
-.appearance-picker button.tile { border:1px solid var(--line);background:var(--glass);line-height:1.5;text-align:left;white-space:normal;padding:10px;border-radius:calc(var(--radius)*.65);font-size:.92em }
+.appearance-picker .panels { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:9px }
+.appearance-picker .tiles { display:grid;gap:5px;padding:2px;align-content:start }
+.appearance-picker [data-images] { grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr)) }
+.appearance-picker button.tile { border:1px solid var(--line);background:var(--glass);line-height:1.5;text-align:left;white-space:normal;padding:6px;border-radius:calc(var(--radius)*.65);font-size:.92em }
 .appearance-picker button.tile[aria-current] { color:#ffaad0;border-color:#a5597c;background:#352030;box-shadow:none }
 .appearance-picker [data-images] .tile { flex-direction:column;align-items:start }
-.appearance-picker img { width:56px;height:52px;object-fit:contain;border-radius:calc(var(--radius)*.35) }
-.appearance-picker [data-images] img { width:100%;height:auto;aspect-ratio:16/10;background:var(--glass-edge) }
+.appearance-picker img { width:38px;height:38px;object-fit:contain;border-radius:calc(var(--radius)*.35) }
+.appearance-picker [data-images] img { width:100%;height:64px;background:var(--glass-edge) }
 .appearance-picker footer.actions { align-items:end;gap:16px }
 .appearance-picker footer label { flex:1 1 14em }
 .appearance-picker .panels>div { min-width:0 }
 .appearance-picker [data-roles] img {border-radius:8px;object-fit:cover;object-position:center}
+.appearance-picker .panels .tiles {max-height:800px;overflow:auto}
+.appearance-picker .panels .tile {max-height:112px;overflow:auto}
 @container (max-width:640px) {
   .appearance-picker .panels {grid-template-columns:1fr;gap:12px}
   .appearance-picker .panels .tiles {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}

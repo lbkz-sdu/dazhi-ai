@@ -28,6 +28,42 @@
     brand.append(mark, title);
     header.prepend(brand);
   }
+  // macOS 会自动隐藏原生滚动条。表格超宽时显示可拖动的滑条，同步触控板和键盘滚动。
+  for (const viewport of root.querySelectorAll('.xz-scroll')) {
+    const content = viewport.querySelector('table, article');
+    if (!content || !window.ResizeObserver) continue;
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.className = 'xz-slider';
+    slider.setAttribute('aria-label','左右滚动表格');
+    slider.min = 0;
+    slider.hidden = true;
+    slider.oninput = () => { viewport.scrollLeft = slider.valueAsNumber; };
+    const sync = () => { slider.value = viewport.scrollLeft; };
+    viewport.addEventListener('scroll',sync,{passive:true});
+    const observer = new ResizeObserver(() => {
+      const width = viewport.scrollWidth - viewport.clientWidth;
+      slider.hidden = width <= 1 || !viewport.clientWidth;
+      viewport.classList.toggle('has-slider',!slider.hidden);
+      if (!slider.hidden) {
+        if (!slider.isConnected) viewport.after(slider);
+        slider.max = width;
+        sync();
+      }
+    });
+    observer.observe(viewport);
+    observer.observe(content);
+  }
+  // 详情展开后加载本镜的参考图，避免内层滚动区外的缩略图一直等待懒加载。
+  for (const detail of root.querySelectorAll('details.video-detail')) {
+    const loadImages = () => {
+      if (!detail.open) return;
+      for (const img of detail.querySelectorAll('.vd-item img')) img.loading = 'eager';
+      detail.removeEventListener('toggle', loadImages);
+    };
+    detail.addEventListener('toggle', loadImages);
+    loadImages();
+  }
   // 过期或被拦截的缩略图保留图片序号，提示词和资产编号仍可核对。
   for (const image of root.querySelectorAll('.vd-item img')) {
     const fallback = () => {

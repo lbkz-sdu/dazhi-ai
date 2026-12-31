@@ -1,5 +1,5 @@
 // Keep page changes local to this list, including when multiple cards share a document.
-function listPager(container, initialPage = 1, pageSize = 5, onPageChange) {
+function listPager(container, initialPage = 1, pageSize = 6, onPageChange) {
   const controls = document.createElement('div');
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', '列表分页');

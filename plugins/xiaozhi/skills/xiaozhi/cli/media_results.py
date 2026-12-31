@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
-from card_delivery import card_css, card_script
+from card_delivery import LIST_PAGE_SIZE, card_css, card_script
 from image_preview import attach_gallery, cached_thumbnail, cell, chat_image, html_image, media_url, preview_urls
 
 IMAGE_FIELDS = {'image_url', 'face_media_url', 'preview_url', 'cover_url', 'video_cover_url',
@@ -230,7 +230,7 @@ def add_media_view(result, group, action, directory=None, card=None):
         result['media_view'] = preview
 
 
-def paginate_chat_list(result, page_size=5):
+def paginate_chat_list(result, page_size=LIST_PAGE_SIZE):
     """Page the rendered rows, including placeholders, after local previews are attached."""
     view = result.get('media_view') or {}
     original = view.get('markdown', '')
@@ -274,7 +274,7 @@ def attach_chat_card(result, card):
     images = [dict(image_number=f['image_number'], url=f['image_number']) for f in files]
     previews = {number: preview[0] for number, preview in local_previews(images, files).items()}
     with open_card(card['directory'], 'image-list-card') as output:
-        output.write(gallery_fragment(card['title'], card['headers'], card['rows'], previews, card.get('page_size', 5)))
+        output.write(gallery_fragment(card['title'], card['headers'], card['rows'], previews, card.get('page_size', LIST_PAGE_SIZE)))
     delivery = card_delivery(output.name)
     result['media_view']['card_markdown'] = delivery['card_markdown']
     result['media_view']['browser_path'] = delivery['browser_path']

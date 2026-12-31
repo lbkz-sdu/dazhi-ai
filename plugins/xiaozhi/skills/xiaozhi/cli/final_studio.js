@@ -141,7 +141,7 @@ function studio() {
       );
     }
   }
-  function paged(box, rows, draw, limit = 5) {
+  function paged(box, rows, draw, limit = 6) {
     const container = el(box, 'div'),
       nav = el(box, 'div', undefined, 's-pagination');
     let page = 0;
@@ -510,7 +510,7 @@ function studio() {
               button(info, '查看批次', (b) => request(b, '查询成片批次', { batch_id: v.batch_id }));
           }
         },
-        4,
+        6,
       );
     }
     renderDirectory();
@@ -550,7 +550,7 @@ function studio() {
           });
         }
       },
-      4,
+      6,
     );
     return true;
   }

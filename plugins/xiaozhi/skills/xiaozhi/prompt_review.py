@@ -73,7 +73,7 @@ def category_section(kind, items, panel_id, active):
     hidden = '' if active else ' hidden'
     return (f'<section id="{panel_id}" data-category="{title}"{hidden}><header class="list-toolbar"><h3>{title} <small>{len(bodies)}</small></h3>'
             f'<label>搜索{title}<input type="search" placeholder="输入{title}名称"></label></header>'
-            f'<div class="entries"><table aria-label="{title}生图清单"><thead><tr>{headers}</tr></thead>'
+            f'<div class="entries xz-scroll"><table aria-label="{title}生图清单"><thead><tr>{headers}</tr></thead>'
             f'{"".join(bodies)}</table></div><p role="status" class="feedback"></p></section>')
 
 

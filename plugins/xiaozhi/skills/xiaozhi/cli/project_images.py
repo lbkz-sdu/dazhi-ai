@@ -2,6 +2,7 @@
 from html import escape
 from itertools import count
 
+from card_delivery import IMAGE_PAGE_SIZE
 from image_preview import attach_gallery, cell, html_image, list_preview
 
 
@@ -169,5 +170,5 @@ def image_list(params, fetch, base, directory=None, local_images=None, asset_nam
     data['markdown'] = f"### {escape(cell(project_name))} · {title} · {len(assets)} {unit} · {total_images} 张图\n\n" + data['markdown']
     attach_gallery(data, f'{project_name} · {asset_name or title}图片详情', headers, card_rows, directory,
                    f'查看全部 {total_images} 张{title}图片' if total_images else f'查看{title}清单',
-                   reference=f'本次{title}图片列表', card=card, page_size=3)
+                   reference=f'本次{title}图片列表', card=card, page_size=IMAGE_PAGE_SIZE)
     return {'code': 200, 'message': 'ok', 'data': data}

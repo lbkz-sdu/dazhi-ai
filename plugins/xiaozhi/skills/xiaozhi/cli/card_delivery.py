@@ -11,6 +11,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 
+# 仅控制已加载记录的展示，接口取数和确认范围独立于卡片分页。
+LIST_PAGE_SIZE = 6
+IMAGE_PAGE_SIZE = LIST_PAGE_SIZE
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 
 

@@ -7,11 +7,11 @@
   --accent: #ff76b8;
   --good: #68dbb1;
   --gradient: linear-gradient(115deg, #ff9bc6, #fb66aa);
-  font-size: 0.875rem;
-  padding: clamp(14px, 3vw, 24px);
+  font-size: 14px;
+  padding: 9px;
 }
 .xz-final .shell {
-  gap: 16px;
+  gap: 9px;
   max-width: 1080px;
 }
 .xz-final.s-receipt .shell {
@@ -498,7 +498,7 @@
   color: #ff93c6;
 }
 .fs .s-list {
-  max-height: min(650px, 82vh);
+  max-height: 950px;
   overflow: auto;
   scroll-padding: 8px;
   overscroll-behavior: auto;
@@ -656,7 +656,7 @@
     display: flex;
     position: relative;
     /* 短目录名也留足点击区域，空间不足时为条数和筛选控件让出宽度。 */
-    width: 15em;
+    width: 210px;
     flex-wrap: nowrap;
     gap: 6px;
     cursor: pointer;
@@ -741,7 +741,7 @@
     gap: 8px;
   }
   .fs .s-directory-title {
-    flex-basis: 11em;
+    flex-basis: 155px;
   }
   .fs .s-head > select,
   .fs .s-find {
@@ -900,3 +900,12 @@
     max-height: 70dvh;
   }
 }
+
+/* 长目录和批次在内容区滚动，保留目录选择、计费信息和确认按钮。 */
+.xz-final .shell :is(.s-grid,.s-clips,.f-list,.f-tracks) {max-height:900px;overflow:auto;gap:7px}
+.xz-final .shell :is(.s-line,.s-grid article,.f-tile,.f-list article) {padding:7px;gap:7px}
+.xz-final .shell .s-grid article:not(.s-expanded) .s-media :is(video,img) {max-height:104px;object-fit:contain}
+.xz-final .shell .s-line:not(.s-expanded) .s-media :is(video,img) {max-height:68px;object-fit:contain}
+.xz-final .shell :is(.f-list,.f-editor) video {max-height:150px}
+.xz-final .shell :is(.s-body,.s-config,.s-main) {gap:9px}
+.xz-final .shell :is(.s-config,.f-alert) {max-height:600px;overflow:auto}

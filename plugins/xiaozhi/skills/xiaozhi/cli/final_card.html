@@ -305,13 +305,14 @@ function draw(){
     &&[episode(v),folderLabel(v),v.mark_text,v.failure_reason,v.project_video_id,v.title,v.batch_id,v.curtain_order,v.id,v.file,v.storyboard_alias,v.name,v.ai_batch_key,state(v),v.error,v.notes].join(' ').toLowerCase().includes(term));
   list.querySelectorAll('video,audio').forEach(m=>m.pause());
   list.replaceChildren();list.scrollTop=0;
-  items.slice(page*5,page*5+5).forEach(show);
+  const pageSize = 6;
+  items.slice(page*pageSize,(page+1)*pageSize).forEach(show);
   if(!items.length)el(list,'p','没有符合条件的记录','f-meta');
   const nav=$('.f-pages');nav.replaceChildren();
-  if(items.length>5){
+  if(items.length>pageSize){
     button(nav,'上一页',()=>{page--;draw()}).disabled=!page;
-    el(nav,'span',(page+1)+' / '+Math.ceil(items.length/5));
-    button(nav,'下一页',()=>{page++;draw()}).disabled=(page+1)*5>=items.length;
+    el(nav,'span',(page+1)+' / '+Math.ceil(items.length/pageSize));
+    button(nav,'下一页',()=>{page++;draw()}).disabled=(page+1)*pageSize>=items.length;
   }
 }
 if(d.retry_upload)button(foot,'重试上传失败项',b=>send(b,'预览成片上传重试',{run_id:d.run_id}));
